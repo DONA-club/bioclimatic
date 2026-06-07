@@ -1,0 +1,59 @@
+# Dona entities to include in an existing Home Assistant InfluxDB configuration.
+#
+# Do not paste this as a second top-level `influxdb:` block if one already
+# exists. Merge the `entities` list into the existing `influxdb.include.entities`
+# section, or keep InfluxDB broad enough to include sensor/input_number domains.
+
+entities:
+  - sensor.dona_living_room_volume
+  - sensor.dona_bureau_sacha_room_volume
+  - sensor.dona_living_fan_signed_speed
+  - sensor.dona_bureau_sacha_fan_signed_speed
+  - sensor.dona_living_fan_nominal_airflow
+  - sensor.dona_bureau_sacha_fan_nominal_airflow
+  - sensor.dona_living_fan_annulus_air_speed
+  - sensor.dona_bureau_sacha_fan_annulus_air_speed
+  - sensor.dona_living_estimated_occupied_air_speed
+  - sensor.dona_bureau_sacha_estimated_occupied_air_speed
+  - sensor.dona_living_aspiration_mixing_flow
+  - sensor.dona_bureau_sacha_aspiration_mixing_flow
+  - sensor.dona_living_blow_recirculation_equivalent
+  - sensor.dona_bureau_sacha_blow_recirculation_equivalent
+  - sensor.dona_living_aspiration_recirculation_equivalent
+  - sensor.dona_bureau_sacha_aspiration_recirculation_equivalent
+  - input_number.consigne_vitesse_ventilateur_living_signee
+  - input_number.consigne_vitesse_ventilateur_bureau_sacha_signee
+  - input_number.dona_living_air_speed_transfer_factor
+  - input_number.dona_bureau_sacha_air_speed_transfer_factor
+  - input_number.dona_living_aspiration_ceiling_mixing_factor
+  - input_number.dona_bureau_sacha_aspiration_ceiling_mixing_factor
+  - input_number.dona_living_max_auto_signed_speed_day
+  - input_number.dona_bureau_sacha_max_auto_signed_speed_day
+  - input_number.dona_living_max_auto_signed_speed_night
+  - input_number.dona_bureau_sacha_max_auto_signed_speed_night
+  - input_number.dona_control_user_authority
+  - input_number.dona_control_automation_aggressiveness
+  - input_number.dona_living_last_requested_signed_speed
+  - input_number.dona_bureau_sacha_last_requested_signed_speed
+  - input_number.dona_living_last_observed_signed_speed
+  - input_number.dona_bureau_sacha_last_observed_signed_speed
+  - input_select.dona_living_pending_command_source
+  - input_select.dona_bureau_sacha_pending_command_source
+  - input_select.dona_living_last_command_source
+  - input_select.dona_bureau_sacha_last_command_source
+  - input_select.dona_living_last_command_relation
+  - input_select.dona_bureau_sacha_last_command_relation
+  - input_datetime.dona_living_pending_command_at
+  - input_datetime.dona_bureau_sacha_pending_command_at
+  - input_datetime.dona_living_last_command_at
+  - input_datetime.dona_bureau_sacha_last_command_at
+  - input_text.dona_living_pending_command_reason
+  - input_text.dona_bureau_sacha_pending_command_reason
+  - input_text.dona_living_last_command_note
+  - input_text.dona_bureau_sacha_last_command_note
+  - sensor.dona_living_last_command_age
+  - sensor.dona_bureau_sacha_last_command_age
+  - sensor.dona_living_command_deviation
+  - sensor.dona_bureau_sacha_command_deviation
+  - sensor.dona_living_command_trace_summary
+  - sensor.dona_bureau_sacha_command_trace_summary
