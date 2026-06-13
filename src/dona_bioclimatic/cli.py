@@ -1,23 +1,90 @@
-"""Small CLI for local validation and external automation."""
+"""CLI for local validation, Raspberry Pi installs, and Influx-backed runtime."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
+from .config_schema import load_site_config
+from .influx import InfluxClient, suggest_yaml_mapping
 from .models import HouseSnapshot
+from .runtime import MeasurementStore, build_cockpit_view, build_snapshot
 from .strategy import assess_house
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("snapshot", type=Path, help="Path to a HouseSnapshot JSON file")
+    if len(sys.argv) == 2 and not sys.argv[1].startswith("-") and sys.argv[1] not in {
+        "assess",
+        "view",
+        "init-config",
+        "inspect-influx",
+        "snapshot",
+    }:
+        _print_assessment(Path(sys.argv[1]))
+        return
+
+    parser = argparse.ArgumentParser(prog="dona-bioclimatic")
+    sub = parser.add_subparsers(dest="command")
+
+    assess = sub.add_parser("assess", help="Assess a HouseSnapshot JSON file")
+    assess.add_argument("snapshot", type=Path)
+
+    view = sub.add_parser("view", help="Build cockpit view from YAML config and latest-values JSON")
+    view.add_argument("--site", type=Path, required=True)
+    view.add_argument("--values", type=Path, required=True, help="JSON dict keyed as '<space>.<metric>'")
+
+    init = sub.add_parser("init-config", help="Copy commented YAML templates into a directory")
+    init.add_argument("target", type=Path)
+
+    inspect = sub.add_parser("inspect-influx", help="Read compact Influx schema metadata and print YAML mapping hints")
+    inspect.add_argument("--site", type=Path, required=True)
+    inspect.add_argument("--window", default="30d")
+    inspect.add_argument("--limit", type=int, default=300)
+
+    snapshot = sub.add_parser("snapshot", help="Build a HouseSnapshot JSON from YAML config and latest-values JSON")
+    snapshot.add_argument("--site", type=Path, required=True)
+    snapshot.add_argument("--values", type=Path, required=True)
+
     args = parser.parse_args()
 
-    payload = json.loads(args.snapshot.read_text(encoding="utf-8"))
+    if args.command is None:
+        parser.print_help()
+        return
+
+    if args.command == "assess":
+        _print_assessment(args.snapshot)
+    elif args.command == "view":
+        site = load_site_config(args.site)
+        values = MeasurementStore.from_plain_dict(json.loads(args.values.read_text(encoding="utf-8")))
+        print(json.dumps(build_cockpit_view(site, values).to_dict(), ensure_ascii=False, indent=2))
+    elif args.command == "snapshot":
+        site = load_site_config(args.site)
+        values = MeasurementStore.from_plain_dict(json.loads(args.values.read_text(encoding="utf-8")))
+        print(json.dumps(build_snapshot(site, values).to_dict(), ensure_ascii=False, indent=2))
+    elif args.command == "init-config":
+        _copy_templates(args.target)
+    elif args.command == "inspect-influx":
+        site = load_site_config(args.site)
+        rows = InfluxClient(site.influx).schema_extract(window=args.window, limit=args.limit)
+        print(suggest_yaml_mapping(rows))
+
+
+def _print_assessment(path: Path) -> None:
+    payload = json.loads(path.read_text(encoding="utf-8"))
     result = assess_house(HouseSnapshot.from_dict(payload))
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+
+
+def _copy_templates(target: Path) -> None:
+    source = Path(__file__).resolve().parents[2] / "config"
+    target.mkdir(parents=True, exist_ok=True)
+    for name in ("site_house.yaml", "site_system.yaml", "actuators.yaml", "influx_mapping.yaml"):
+        src = source / name
+        if src.exists():
+            (target / name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+    print(f"Installed Dona YAML templates in {target}")
 
 
 if __name__ == "__main__":

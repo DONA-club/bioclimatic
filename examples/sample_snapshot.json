@@ -13,8 +13,8 @@
     {"name": "living", "temp_c": 21.4, "rh_pct": 60, "absolute_humidity_g_m3": 10.87, "co2_ppm": 820, "voc_index": 130},
     {"name": "cuisine", "temp_c": 22.4, "rh_pct": 59, "absolute_humidity_g_m3": 10.72, "co2_ppm": 780, "voc_index": 180},
     {"name": "chambre", "temp_c": 20.7, "rh_pct": 63, "absolute_humidity_g_m3": 10.54, "co2_ppm": 1180, "voc_index": 260},
-    {"name": "bureau sacha", "temp_c": 22.0, "rh_pct": 58, "absolute_humidity_g_m3": 10.67, "co2_ppm": 690, "voc_index": 90},
-    {"name": "chambre juliana", "temp_c": 22.4, "rh_pct": 59, "absolute_humidity_g_m3": 10.72, "co2_ppm": 840, "voc_index": 140}
+    {"name": "bureau", "temp_c": 22.0, "rh_pct": 58, "absolute_humidity_g_m3": 10.67, "co2_ppm": 690, "voc_index": 90},
+    {"name": "chambre 2", "temp_c": 22.4, "rh_pct": 59, "absolute_humidity_g_m3": 10.72, "co2_ppm": 840, "voc_index": 140}
   ],
   "forecast": [
     {"timestamp": "2026-06-05T08:00:00+02:00", "temp_c": 16.5, "rh_pct": 65, "solar_w_m2": 180},
@@ -31,6 +31,6 @@
     {"entity_id": "cover.fenetre_chambre_est", "room": "chambre", "orientation": "est", "is_open": false, "sheltered": true}
   ],
   "actuators": [
-    {"entity_id": "switch.shelly_chauffage_bureau", "room": "bureau sacha", "kind": "shelly_heater", "is_on": false, "power_w": 1200}
+    {"entity_id": "switch.shelly_chauffage_bureau", "room": "bureau", "kind": "shelly_heater", "is_on": false, "power_w": 1200}
   ]
 }

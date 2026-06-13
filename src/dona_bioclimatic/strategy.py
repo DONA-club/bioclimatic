@@ -31,6 +31,14 @@ def _outdoor_absolute(snapshot: HouseSnapshot) -> float:
 
 
 def _room_score(room: RoomSample, band: ComfortBand) -> float:
+    """Operational room score used by the Python control strategy.
+
+    The browser panel has a geometric psychrometric score based on distance to
+    the adaptive comfort center. This Python score is intentionally broader: it
+    starts from 100 and subtracts penalties for temperature, humidity, CO2 and
+    VOC deviations. It is therefore better suited to control decisions and
+    alerts, while the JS score is better suited to visual ranking on the chart.
+    """
     score = 100.0
     if room.temp_c < room.target_min_c:
         score -= (room.target_min_c - room.temp_c) * 9.0

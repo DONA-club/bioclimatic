@@ -6,21 +6,32 @@ const X_MAX = 38;
 const Y_MIN = 0;
 const Y_MAX = 24;
 const PLOT_MARGIN = { l: 54, r: 92, t: 30, b: 84 };
+const FAN_COMMAND_DEBOUNCE_MS = 650;
+const FAN_COMMAND_RESEND_GUARD_MS = 1600;
+const FAN_COMMAND_CONFIRM_MS = 2800;
+const COMFORT_BASIS_DAYS = 7;
+const COMFORT_TPMA_ALPHA = 0.8;
 
+// Deployment mapping.
+// Keep the technical HA ids stable, but expose generic labels so the repository
+// can be published or reused without personal room names leaking into the UI.
 const CONFIG = {
   pressureEntity: "sensor.airthings_tern_co2_000557_pression_atmospherique",
   rooms: [
-    { id: "patio", name: "Patio", temp: "sensor.climat_patio_temperature", rh: "sensor.climat_patio_humidite_relative", color: "#7dd3fc", outdoor: true },
-    { id: "salon", name: "Salon", temp: "sensor.climat_salon_temperature", rh: "sensor.climat_salon_humidite_relative", color: "#34d399" },
+    { id: "patio", areaId: "patio", name: "Patio", floor: "Extérieur", temp: "sensor.climat_patio_temperature", rh: "sensor.climat_patio_humidite_relative", color: "#7dd3fc", outdoor: true },
+    { id: "salon", areaId: "salon", name: "Salon", floor: "RDC", temp: "sensor.climat_salon_temperature", rh: "sensor.climat_salon_humidite_relative", color: "#34d399" },
     {
       id: "living",
+      areaId: "living",
       name: "Living",
+      floor: "RDC",
       temp: "sensor.climat_living_temperature",
       rh: "sensor.climat_living_humidite_relative",
       color: "#60a5fa",
       fanCommand: "input_number.consigne_vitesse_ventilateur_living_signee",
       fanRoomKey: "living",
       fanModel: {
+        actualSigned: "sensor.ventilateur_living_vitesse_signee",
         signed: "sensor.dona_living_fan_signed_speed",
         volume: "sensor.dona_living_room_volume",
         nominalAirflow: "sensor.dona_living_fan_nominal_airflow",
@@ -35,32 +46,51 @@ const CONFIG = {
         commandRelation: "input_select.dona_living_last_command_relation"
       }
     },
-    { id: "cuisine", name: "Cuisine", temp: "sensor.climat_cuisine_temperature", rh: "sensor.climat_cuisine_humidite_relative", color: "#f59e0b" },
-    { id: "chambre", name: "Chambre", temp: "sensor.climat_chambre_temperature", rh: "sensor.climat_chambre_humidite_relative", color: "#a78bfa" },
+    { id: "cuisine", areaId: "cuisine", name: "Cuisine", floor: "RDC", temp: "sensor.climat_cuisine_temperature", rh: "sensor.climat_cuisine_humidite_relative", color: "#f59e0b" },
+    { id: "reserve", areaId: "reserve", name: "Réserve", floor: "RDC", temp: "sensor.climat_reserve_temperature", rh: "sensor.climat_reserve_humidite_relative", color: "#fbbf24" },
+    { id: "sdb", areaId: "salle_de_bain", name: "Salle de bain", floor: "RDC", temp: "sensor.climat_sdb_temperature", rh: "sensor.climat_sdb_humidite_relative", color: "#22d3ee" },
     {
-      id: "bureau",
-      name: "Bureau Sacha",
-      temp: "sensor.climat_bureau_sacha_temperature",
-      rh: "sensor.climat_bureau_sacha_humidite_relative",
-      color: "#fb7185",
-      fanCommand: "input_number.consigne_vitesse_ventilateur_bureau_sacha_signee",
-      fanRoomKey: "bureau_sacha",
-      fanModel: {
-        signed: "sensor.dona_bureau_sacha_fan_signed_speed",
-        volume: "sensor.dona_bureau_sacha_room_volume",
-        nominalAirflow: "sensor.dona_bureau_sacha_fan_nominal_airflow",
-        annulusAirSpeed: "sensor.dona_bureau_sacha_fan_annulus_air_speed",
-        occupiedAirSpeed: "sensor.dona_bureau_sacha_estimated_occupied_air_speed",
-        aspirationMixing: "sensor.dona_bureau_sacha_aspiration_mixing_flow",
-        blowRecirculation: "sensor.dona_bureau_sacha_blow_recirculation_equivalent",
-        aspirationRecirculation: "sensor.dona_bureau_sacha_aspiration_recirculation_equivalent",
-        transferFactor: "input_number.dona_bureau_sacha_air_speed_transfer_factor",
-        aspirationFactor: "input_number.dona_bureau_sacha_aspiration_ceiling_mixing_factor",
-        commandSource: "input_select.dona_bureau_sacha_last_command_source",
-        commandRelation: "input_select.dona_bureau_sacha_last_command_relation"
+      id: "chambre",
+      areaId: "chambre",
+      name: "Chambre 1",
+      floor: "1",
+      temp: "sensor.climat_chambre_temperature",
+      rh: "sensor.climat_chambre_humidite_relative",
+      color: "#a78bfa",
+      airQuality: {
+        co2: "sensor.airthings_tern_co2_000557_dioxyde_de_carbone",
+        voc: "sensor.airthings_tern_co2_000557_composes_organiques_volatils_parties",
+        noise: "sensor.airthings_tern_co2_000557_ambient_noise",
+        light: "sensor.airthings_tern_co2_000557_eclairement"
       }
     },
-    { id: "juliana", name: "Chambre Juliana", temp: "sensor.climat_chambre_juliana_temperature", rh: "sensor.climat_chambre_juliana_humidite_relative", color: "#f472b6" }
+    {
+      id: "bureau",
+      areaId: "bureau",
+      name: "Bureau",
+      floor: "2",
+      temp: "sensor.climat_bureau_temperature",
+      rh: "sensor.climat_bureau_humidite_relative",
+      color: "#fb7185",
+      fanCommand: "input_number.consigne_vitesse_ventilateur_bureau_signee",
+      fanRoomKey: "bureau",
+      fanModel: {
+        actualSigned: "sensor.ventilateur_bureau_vitesse_signee",
+        signed: "sensor.dona_bureau_fan_signed_speed",
+        volume: "sensor.dona_bureau_room_volume",
+        nominalAirflow: "sensor.dona_bureau_fan_nominal_airflow",
+        annulusAirSpeed: "sensor.dona_bureau_fan_annulus_air_speed",
+        occupiedAirSpeed: "sensor.dona_bureau_estimated_occupied_air_speed",
+        aspirationMixing: "sensor.dona_bureau_aspiration_mixing_flow",
+        blowRecirculation: "sensor.dona_bureau_blow_recirculation_equivalent",
+        aspirationRecirculation: "sensor.dona_bureau_aspiration_recirculation_equivalent",
+        transferFactor: "input_number.dona_bureau_air_speed_transfer_factor",
+        aspirationFactor: "input_number.dona_bureau_aspiration_ceiling_mixing_factor",
+        commandSource: "input_select.dona_bureau_last_command_source",
+        commandRelation: "input_select.dona_bureau_last_command_relation"
+      }
+    },
+    { id: "chambre_2", areaId: "chambre_2", name: "Chambre 2", floor: "2", temp: "sensor.climat_chambre_2_temperature", rh: "sensor.climat_chambre_2_humidite_relative", color: "#f472b6" }
   ]
 };
 
@@ -109,6 +139,7 @@ const css = `
   .right { grid-area: right; }
   aside, section.stage, .right { min-height: 0; overflow: hidden; }
   aside, .right { display: flex; flex-direction: column; }
+  aside:first-child header { display: none; }
   header { padding: 16px 18px 11px; border-bottom: 1px solid var(--line); }
   h1, h2, p { margin: 0; }
   h1 { font-size: 20px; font-weight: 760; letter-spacing: 0; }
@@ -118,10 +149,51 @@ const css = `
     display: inline-flex; gap: 8px; align-items: center; margin-top: 12px; padding: 7px 10px;
     border-radius: 999px; border: 1px solid rgba(52,211,153,.36);
     background: rgba(52,211,153,.12); color: #a7f3d0; font-size: 12px; font-weight: 700;
+    width: fit-content; cursor: pointer;
   }
+  button.status { font: inherit; }
   .dot { width: 7px; height: 7px; border-radius: 99px; background: var(--green); box-shadow: 0 0 14px var(--green); }
   .pane-scroll { overflow: auto; padding: 12px 14px 14px; }
+  aside:first-child .pane-scroll { padding-top: 16px; }
   .panel-section { margin-bottom: 16px; }
+  .sensor-intro {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin: 2px 0 14px; color: var(--muted); font-size: 12px;
+  }
+  .sensor-intro strong { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .sensor-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin: 0 0 10px;
+  }
+  .sensor-toolbar .status { margin-top: 0; min-height: 30px; padding: 6px 10px; }
+  .sensor-count {
+    color: rgba(226,232,240,.88); font-size: 12px; font-weight: 760;
+    white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .trace-control {
+    display: grid; gap: 7px; margin: 0 0 15px; padding: 10px 11px 11px;
+    border-radius: 15px; border: 1px solid rgba(226,232,240,.14);
+    background: linear-gradient(145deg, rgba(255,255,255,.070), rgba(255,255,255,.035));
+  }
+  .trace-control label {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    color: var(--muted); font-size: 11px; white-space: nowrap;
+  }
+  .trace-control label span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .trace-control strong { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .trace-instrument {
+    --range-fill: linear-gradient(90deg, rgba(125,211,252,.24), rgba(125,211,252,.46), rgba(52,211,153,.76));
+    position: relative; height: 24px; padding: 0 2px;
+  }
+  .trace-instrument input[type="range"] {
+    height: 24px; background: transparent; position: relative; z-index: 2; margin: 0;
+  }
+  .trace-instrument .instrument-track {
+    top: 9px; left: 8px; right: 8px; height: 6px;
+    background:
+      linear-gradient(90deg, rgba(226,232,240,.12), rgba(226,232,240,.12)),
+      repeating-linear-gradient(90deg, transparent 0 calc(4.166% - 1px), rgba(226,232,240,.26) calc(4.166% - 1px) 4.166%);
+  }
   .section-title {
     display: flex; align-items: center; gap: 8px; width: 100%;
     margin: 10px 0 8px; padding: 0; border: 0; background: transparent;
@@ -129,6 +201,15 @@ const css = `
   }
   .section-title h2 { margin: 0; flex: 1; }
   .section-title[data-section-toggle] { cursor: pointer; }
+  .section-metric {
+    display: inline-flex; align-items: center; gap: 5px; max-width: 142px;
+    padding: 4px 7px; border-radius: 999px;
+    border: 1px solid rgba(125,211,252,.20);
+    background: rgba(125,211,252,.075);
+    color: rgba(226,232,240,.84); font-size: 10.5px; font-weight: 720;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
   .section-arrow {
     width: 18px; height: 18px; display: grid; place-items: center;
     border-radius: 99px; border: 1px solid rgba(226,232,240,.16);
@@ -220,25 +301,163 @@ const css = `
     font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .toggle.active {
-    color: #071017; border-color: rgba(125,211,252,.8);
-    background: linear-gradient(135deg, rgba(125,211,252,.95), rgba(52,211,153,.88));
+    color: #eafdf9; border-color: rgba(125,211,252,.58);
+    background: linear-gradient(135deg, rgba(125,211,252,.26), rgba(52,211,153,.20));
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.04), 0 0 18px rgba(125,211,252,.10);
   }
-  .stage { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  .topbar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-  .topbar h1 { flex: 1; font-size: 17px; }
+  .stage { display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; isolation: isolate; }
+  .topbar {
+    position: relative;
+    display: grid; gap: 8px; padding: 10px 14px 9px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(90deg, rgba(255,255,255,.035), rgba(52,211,153,.04));
+  }
+  .topbar-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .stage-title { flex: 1; min-width: 180px; }
+  .topbar h1 { flex: 1; min-width: 180px; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar p { margin-top: 2px; font-size: 11.5px; line-height: 1.25; }
   .badge {
     border: 1px solid var(--line); background: rgba(255,255,255,.07); color: var(--muted);
-    border-radius: 999px; padding: 7px 10px; font-size: 12px; font-weight: 680; white-space: nowrap;
+    border-radius: 999px; padding: 6px 10px; font-size: 12px; font-weight: 760; white-space: nowrap;
+    min-width: 74px; text-align: center; font-variant-numeric: tabular-nums;
   }
-  .chart-wrap { position: relative; min-height: 0; width: 100%; height: 100%; }
-  #chart { position: absolute; inset: 0; min-height: 0; width: 100%; height: 100%; }
+  #clock { color: rgba(226,232,240,.82); }
+  #global-score { color: #d9f99d; border-color: rgba(132,204,22,.24); background: rgba(132,204,22,.08); }
+  .pressure-pill {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 29px;
+    padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(226,232,240,.22);
+    background: rgba(255,255,255,.08); color: var(--muted); font-size: 11.5px; white-space: nowrap;
+  }
+  .pressure-pill strong { color: var(--text); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .chart-control-strip {
+    display: grid; grid-template-columns: minmax(0, 1fr);
+    align-items: center; gap: 8px; min-width: 0;
+  }
+  .mini-control {
+    display: grid; grid-template-columns: auto minmax(92px, 1fr); align-items: center; column-gap: 10px;
+    min-width: 0; min-height: 34px; padding: 6px 9px; border-radius: 13px;
+    border: 1px solid rgba(226,232,240,.14);
+    background: linear-gradient(145deg, rgba(255,255,255,.072), rgba(255,255,255,.035));
+  }
+  .mini-control label {
+    display: inline-flex; align-items: center; gap: 7px; margin: 0;
+    color: var(--muted); font-size: 10.5px;
+    white-space: nowrap; min-width: 0;
+  }
+  .mini-control label span {
+    display: inline-flex; align-items: center; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .mini-control strong { color: var(--text); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .mini-control input[type="range"] { height: 3px; min-width: 0; }
+  .mini-control > input[type="range"] { align-self: center; }
+  .mini-control .instrument { padding: 0 2px; height: 20px; }
+  .mini-control .instrument input[type="range"] { height: 20px; }
+  .mini-control .instrument-track { top: 8px; height: 5px; }
+  .context-symbol { color: var(--cyan); font-weight: 820; margin-right: 4px; }
+  .tool-groups { display: flex; flex-wrap: nowrap; gap: 7px; justify-content: flex-end; min-width: 0; }
+  .tool-group {
+    display: flex; align-items: center; gap: 6px; padding: 4px 5px 4px 7px; border-radius: 999px;
+    border: 1px solid rgba(226,232,240,.12); background: rgba(8,16,22,.16);
+  }
+  .tool-label {
+    color: rgba(203,213,225,.68); font-size: 9px; font-weight: 820;
+    text-transform: uppercase; letter-spacing: .06em; padding: 0 2px;
+  }
+  .control-cluster { display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; }
+  .control-cluster .toggle {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 25px; padding: 0 7px; border-radius: 999px;
+    border-color: rgba(226,232,240,.16);
+    background: rgba(255,255,255,.045);
+    color: rgba(226,232,240,.72);
+  }
+  .control-cluster .toggle .mini-icon {
+    width: 16px; height: 16px; display: grid; place-items: center; border-radius: 999px;
+    background: rgba(255,255,255,.07); color: rgba(203,213,225,.88); font-size: 10px; font-weight: 850;
+  }
+  .control-cluster .toggle.active {
+    color: #eafdf9;
+    border-color: rgba(125,211,252,.44);
+    background: linear-gradient(145deg, rgba(125,211,252,.20), rgba(52,211,153,.14));
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.04), 0 0 18px rgba(125,211,252,.08);
+  }
+  .control-cluster .toggle.active .mini-icon {
+    background: rgba(125,211,252,.20); color: #baf3ff;
+    box-shadow: 0 0 12px rgba(125,211,252,.16);
+  }
+  .config-modal {
+    position: fixed; inset: 0; z-index: 40; display: none; place-items: center;
+    padding: 20px; background: rgba(2,6,10,.48); backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .config-modal.visible { display: grid; }
+  .config-sheet {
+    width: min(720px, 100%); max-height: min(780px, 92vh); overflow: auto;
+    border-radius: 22px; border: 1px solid rgba(226,232,240,.18);
+    background: linear-gradient(145deg, rgba(20,34,42,.94), rgba(11,18,28,.94));
+    box-shadow: 0 28px 90px rgba(0,0,0,.48);
+  }
+  .config-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 18px 20px; border-bottom: 1px solid rgba(226,232,240,.14);
+  }
+  .config-head h1 { font-size: 18px; }
+  .config-head p { margin-top: 4px; font-size: 12px; }
+  .config-close {
+    width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(226,232,240,.16);
+    background: rgba(255,255,255,.06); color: var(--text); cursor: pointer;
+  }
+  .config-body { padding: 18px 20px 20px; display: grid; gap: 14px; }
+  .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .config-field {
+    display: grid; gap: 6px; padding: 12px; border-radius: 16px;
+    border: 1px solid rgba(226,232,240,.13); background: rgba(255,255,255,.045);
+  }
+  .config-field label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .config-field input, .config-field select, .config-field textarea {
+    width: 100%; border: 0; outline: 0; border-radius: 10px;
+    background: rgba(8,16,22,.46); color: var(--text); padding: 9px 10px;
+    font: inherit; font-size: 12px;
+  }
+  .config-field textarea { min-height: 118px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .config-field.full { grid-column: 1 / -1; }
+  .config-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .config-note {
+    padding: 12px 14px; border-radius: 16px; border: 1px solid rgba(125,211,252,.24);
+    background: rgba(125,211,252,.08); color: rgba(226,232,240,.88); font-size: 12px; line-height: 1.45;
+  }
+  .chart-wrap {
+    position: relative; min-height: 0; width: 100%; height: 100%;
+    overflow: hidden; contain: layout paint; isolation: isolate; cursor: crosshair;
+  }
+  #chart { position: absolute; inset: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden !important; }
+  #chart .js-plotly-plot,
+  #chart .plot-container,
+  #chart .svg-container,
+  #chart .main-svg,
+  #chart .draglayer,
+  #chart .hoverlayer {
+    overflow: hidden !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+  }
+  #chart .draglayer,
+  #chart .nsewdrag,
+  #chart .drag,
+  #chart .cursor-crosshair { cursor: crosshair !important; }
   .chart-hit-layer { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
-  .hit-marker {
-    position: absolute; width: 26px; height: 26px; border-radius: 999px;
-    transform: translate(-50%, -50%); pointer-events: auto;
-    background: rgba(255,255,255,.001);
+  .hit-marker { display: none; }
+  .chart-legend {
+    position: absolute; left: 14px; bottom: 38px; z-index: 7;
+    display: none; flex-wrap: wrap; gap: 5px; max-width: min(560px, calc(100% - 126px));
+    padding: 6px; border-radius: 12px; border: 1px solid rgba(226,232,240,.12);
+    background: rgba(8,16,22,.36); backdrop-filter: blur(14px) saturate(145%);
+    -webkit-backdrop-filter: blur(14px) saturate(145%);
   }
-  .hit-marker.zone { width: 48px; height: 48px; }
+  .legend-item {
+    display: inline-flex; align-items: center; gap: 5px; min-height: 20px;
+    color: rgba(203,213,225,.84); font-size: 10.5px; white-space: nowrap;
+  }
+  .legend-dot { width: 7px; height: 7px; border-radius: 99px; box-shadow: 0 0 9px currentColor; }
   .chart-tooltip {
     position: absolute; z-index: 9; max-width: 230px; pointer-events: none;
     padding: 9px 10px; border-radius: 10px;
@@ -270,10 +489,26 @@ const css = `
   #chart .shapelayer path {
     pointer-events: none !important;
   }
-  .manual-range { display: none; }
-  .manual-range.visible { display: block; }
+  #chart .zoombox,
+  #chart .select-outline,
+  #chart .select-box {
+    fill: rgba(125,211,252,.14) !important;
+    stroke: rgba(125,211,252,.92) !important;
+    stroke-width: 1.5px !important;
+    stroke-dasharray: 5 4 !important;
+  }
+  .manual-range,
+  .manual-range.visible { display: none; }
   .range-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .room-list { display: grid; gap: 8px; }
+  .floor-group { display: grid; gap: 7px; }
+  .floor-group + .floor-group { margin-top: 14px; }
+  .floor-title {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    color: rgba(203,213,225,.74); font-size: 10.5px; font-weight: 760; letter-spacing: .07em;
+    text-transform: uppercase;
+  }
+  .floor-title span:last-child { color: rgba(159,178,186,.72); font-weight: 650; letter-spacing: 0; text-transform: none; }
   .outdoor-zone.hidden { display: none; }
   .room {
     display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 10px;
@@ -291,9 +526,27 @@ const css = `
     border: 1px solid rgba(255,255,255,.16);
   }
   .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .metric { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.055); }
-  .metric span { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
-  .metric strong { display: block; margin-top: 6px; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .metric {
+    min-width: 0; min-height: 72px; padding: 11px 12px;
+    border: 1px solid var(--line); border-radius: 13px; background: rgba(255,255,255,.055);
+    display: grid; align-content: center;
+  }
+  .metric span {
+    color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .045em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .metric strong {
+    display: block; margin-top: 5px; font-size: clamp(17px, 1.45vw, 20px);
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .metric-icon { display: inline-flex; align-items: center; gap: 6px; }
+  .air-quality {
+    display: none; margin-top: 12px; padding: 12px; border-radius: 16px;
+    border: 1px solid rgba(125,211,252,.18); background: rgba(125,211,252,.055);
+  }
+  .air-quality.visible { display: block; }
+  .air-quality h2 { margin: 0 0 9px; }
+  .air-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .action-card {
     margin-top: 12px; padding: 14px; border-radius: 16px;
     border: 1px solid rgba(52,211,153,.30); background: rgba(52,211,153,.08);
@@ -305,6 +558,64 @@ const css = `
     background: rgba(255,255,255,.055); display: none;
   }
   .fan-control.visible { display: block; }
+  .fan-control.pending {
+    border-color: rgba(125,211,252,.36);
+    background: linear-gradient(145deg, rgba(125,211,252,.10), rgba(255,255,255,.045));
+  }
+  .fan-control.stale {
+    border-color: rgba(245,158,11,.34);
+    background: linear-gradient(145deg, rgba(245,158,11,.09), rgba(255,255,255,.045));
+  }
+  .fan-head {
+    align-items: center !important;
+    margin-bottom: 8px !important;
+  }
+  .fan-command-chip {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-width: 64px; height: 28px; padding: 0 9px;
+    border-radius: 999px; border: 1px solid rgba(226,232,240,.16);
+    background: rgba(8,16,22,.20);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .fan-status {
+    width: 15px; height: 15px; display: inline-grid; place-items: center;
+    border-radius: 99px; border: 1px solid rgba(226,232,240,.22);
+    color: rgba(226,232,240,.86); font-size: 10px; line-height: 1;
+  }
+  .fan-status.synced {
+    color: rgba(134,239,172,.96);
+    border-color: rgba(52,211,153,.44);
+    background: rgba(52,211,153,.12);
+    box-shadow: 0 0 12px rgba(52,211,153,.20);
+  }
+  .fan-status.pending {
+    position: relative; color: transparent;
+    border-color: rgba(125,211,252,.60);
+    background: rgba(125,211,252,.10);
+    box-shadow: 0 0 12px rgba(125,211,252,.26);
+  }
+  .fan-status.pending::before,
+  .fan-status.pending::after {
+    content: ""; position: absolute; left: 4px; right: 4px; height: 3px;
+    border-radius: 99px; background: rgba(125,211,252,.96);
+  }
+  .fan-status.pending::before { top: 3px; }
+  .fan-status.pending::after { bottom: 3px; }
+  .fan-status.pending { animation: fan-pending-spin 1.15s linear infinite; }
+  .fan-status.stale {
+    color: rgba(253,186,116,.95);
+    border-color: rgba(245,158,11,.50);
+    background: rgba(245,158,11,.12);
+    box-shadow: 0 0 12px rgba(245,158,11,.22);
+  }
+  @keyframes fan-pending-spin { to { transform: rotate(180deg); } }
+  .fan-sync {
+    display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+    min-height: 14px; margin: 4px 0 0; color: rgba(203,213,225,.62); font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .fan-sync strong { color: rgba(226,232,240,.78); font-size: 10px; font-weight: 650; }
+  .fan-sync:empty { display: none; }
   .fan-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; margin-top: 8px; }
   .fan-model {
     margin-top: 12px; padding: 14px; border-radius: 16px; border: 1px solid var(--line);
@@ -323,17 +634,101 @@ const css = `
       height: auto; min-height: 100vh; grid-template-columns: minmax(0, 1fr);
       grid-template-areas: "stage" "left" "right";
     }
-    .stage { height: 72vh; min-height: 520px; overflow: auto; }
-    .chart-wrap { min-width: 760px; }
+    aside, section.stage, .right { overflow: visible; }
+    .stage { height: 76svh; min-height: 560px; overflow: hidden; }
+    .chart-wrap { min-width: 0; }
+    .chart-control-strip { grid-template-columns: 1fr 1fr; }
+    .tool-groups { grid-column: 1 / -1; display: grid; justify-content: flex-start; grid-template-columns: 1fr 1fr; }
   }
   @media (max-width: 720px) {
-    main { padding: 8px; gap: 10px; }
+    :host { overflow-x: hidden; }
+    main { padding: 8px; gap: 10px; overflow-x: hidden; }
     header { padding: 14px 16px 10px; }
-    .stage { height: 68vh; min-height: 480px; }
-    .topbar { padding: 10px 12px; }
-    .topbar h1 { font-size: 15px; }
-    .badge { padding: 6px 8px; font-size: 11px; }
+    aside:first-child header { display: none; }
+    .stage { height: auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .topbar { display: contents; }
+    .topbar-row {
+      order: 1; padding: 10px 12px 8px; flex-wrap: wrap;
+      border-bottom: 1px solid rgba(226,232,240,.12);
+      background: linear-gradient(90deg, rgba(255,255,255,.035), rgba(52,211,153,.04));
+    }
+    .stage-title { flex-basis: 100%; min-width: 0; }
+    .topbar p { font-size: 11px; max-width: 32ch; }
+    .topbar h1 { flex-basis: 100%; min-width: 0; font-size: 16px; line-height: 1.15; }
+    .topbar .status { margin-top: 0; padding: 5px 8px; min-height: 28px; font-size: 10.5px; }
+    .badge, .pressure-pill { padding: 5px 8px; font-size: 10.5px; min-height: 28px; }
+    .chart-control-strip {
+      order: 3; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 7px; overflow: hidden; padding: 8px 12px 10px;
+      border-top: 1px solid rgba(226,232,240,.10);
+      background: linear-gradient(90deg, rgba(255,255,255,.025), rgba(52,211,153,.025));
+    }
+    .manual-range.visible { display: none; }
+    .mini-control {
+      grid-template-columns: minmax(70px, auto) minmax(70px, 1fr);
+      min-width: 0; min-height: 38px; padding: 7px 9px;
+    }
+    .mini-control label { font-size: 10px; }
+    .mini-control strong { font-size: 11px; }
+    .tool-groups {
+      grid-column: 1 / -1; display: grid; grid-template-columns: 1fr;
+      gap: 7px; min-width: 0;
+    }
+    .tool-group {
+      width: 100%; min-width: 0; display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 6px;
+      padding: 6px; border: 1px solid rgba(226,232,240,.12); background: rgba(8,16,22,.15);
+    }
+    .tool-label { display: block; font-size: 8.5px; padding-left: 2px; }
+    .control-cluster { flex-wrap: wrap; gap: 5px; min-width: 0; }
+    .control-cluster .toggle {
+      flex: 0 0 34px; width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center;
+    }
+    .control-cluster .toggle .mini-icon { width: 22px; height: 22px; font-size: 11px; }
+    .toggle-text { display: none; }
+    .pressure-pill { width: fit-content; }
+    .chart-wrap { order: 2; height: clamp(330px, 92vw, 430px); min-height: 330px; }
+    .chart-legend { display: none; }
+    .legend-item { font-size: 9.5px; }
+    .chart-tooltip { max-width: 150px; font-size: 10.5px; padding: 7px 8px; }
+    .chart-tooltip b { font-size: 11px; }
+    .axis-title-overlay.x { bottom: 5px; font-size: 9.5px; }
+    .axis-title-overlay.y { display: none; }
+    .right .metric-grid, .air-grid { grid-template-columns: 1fr 1fr; }
+    .metric { min-height: 66px; padding: 9px 10px; }
     .metric strong { font-size: 18px; }
+  }
+  @media (max-width: 1040px) and (max-height: 600px) {
+    main { padding: 8px; gap: 10px; overflow-x: hidden; }
+    aside:first-child header { display: none; }
+    .stage { height: auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .topbar { display: contents; }
+    .topbar-row {
+      order: 1; padding: 8px 12px 7px; flex-wrap: wrap;
+      border-bottom: 1px solid rgba(226,232,240,.12);
+      background: linear-gradient(90deg, rgba(255,255,255,.035), rgba(52,211,153,.04));
+    }
+    .stage-title { flex: 1 1 220px; min-width: 0; }
+    .topbar h1 { min-width: 0; font-size: 14px; line-height: 1.1; }
+    .topbar p { display: none; }
+    .topbar .status, .badge, .pressure-pill { margin-top: 0; padding: 4px 7px; min-height: 26px; font-size: 10px; }
+    .chart-wrap { order: 2; height: clamp(260px, 62svh, 360px); min-height: 260px; }
+    .chart-control-strip {
+      order: 3; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 6px; overflow: hidden; padding: 7px 12px 9px;
+      border-top: 1px solid rgba(226,232,240,.10);
+      background: linear-gradient(90deg, rgba(255,255,255,.025), rgba(52,211,153,.025));
+    }
+    .tool-groups { grid-column: 1 / -1; display: grid; justify-content: flex-start; grid-template-columns: 1fr 1fr; }
+    .tool-group { padding: 5px 6px; border: 1px solid rgba(226,232,240,.12); background: rgba(8,16,22,.15); display: grid; }
+    .toggle-text, .chart-legend, .axis-title-overlay.y, .manual-range.visible { display: none; }
+    .tool-label { display: block; font-size: 8.5px; }
+    .control-cluster .toggle { width: 32px; height: 32px; min-height: 32px; padding: 0; justify-content: center; }
+    .control-cluster .toggle .mini-icon { width: 21px; height: 21px; font-size: 10px; }
+    .mini-control { min-height: 40px; padding: 6px 8px; }
+    .mini-control label { font-size: 9.5px; }
+    .mini-control strong { font-size: 10.5px; }
+    .axis-title-overlay.x { bottom: 5px; font-size: 9px; }
+    .chart-tooltip { max-width: 148px; font-size: 10px; padding: 7px 8px; }
   }
 `;
 
@@ -342,66 +737,24 @@ const template = `
     <aside class="glass">
       <header>
         <h1>Dona Psychro</h1>
-        <p>Diagramme Givoni vivant, trajectoires par piece et actions de confort.</p>
-        <div class="status"><i class="dot"></i><span id="status">Connexion HA</span></div>
+        <p>Cockpit psychrometrique temps reel: confort, trajectoires, cadrage et actions climatiques par piece.</p>
+        <button class="status" type="button" data-config-open title="Configurer les sources live"><i class="dot"></i><span class="live-label">Source live</span></button>
       </header>
       <div class="pane-scroll">
-        <section class="panel-section">
-          <div class="section-title"><h2>Contexte</h2></div>
-          <div class="info-strip"><span>Pression mesuree</span><strong id="label-pressure">-- hPa</strong></div>
-          <div class="control compact">
-            <label>Horizon traine <strong id="label-trail">12 h</strong></label>
-            <input id="trail-hours" type="range" min="2" max="24" step="1" value="12">
+        <div class="sensor-toolbar">
+          <button class="status" type="button" data-config-open title="Configurer les sources live"><i class="dot"></i><span class="live-label">Source live</span></button>
+          <strong class="sensor-count" id="sensor-count">-- capteurs actifs</strong>
+        </div>
+        <div class="trace-control" title="Durée d'historique affichée pour les trajectoires. 0 h masque les traces.">
+          <label><span><i class="context-symbol">〰</i>Traces historiques</span><strong id="label-trail">12 h</strong></label>
+          <div class="trace-instrument" id="trail-instrument">
+            <span class="instrument-track"></span>
+            <input id="trail-hours" type="range" min="0" max="24" step="1" value="12">
           </div>
-          <div class="control compact">
-            <label>Base confort <strong id="label-comfort-basis">7 j</strong></label>
-            <div class="instrument" id="comfort-basis-instrument">
-              <span class="instrument-track"></span>
-              <input id="comfort-basis-days" type="range" min="1" max="10" step="1" value="7">
-              <div class="range-hints"><span>1 j</span><span>7 j</span><span>10 j</span></div>
-            </div>
-          </div>
-          <div class="toggle-grid">
-            <button class="toggle active" data-toggle="zones">Zones</button>
-            <button class="toggle active" data-toggle="trails">Trainees</button>
-            <button class="toggle active" data-toggle="vectors">Actions</button>
-          </div>
-        </section>
-        <section class="panel-section">
-          <div class="section-title"><h2>Cadrage</h2></div>
-          <div class="toggle-grid five">
-            <button class="toggle active" data-range="auto">Auto</button>
-            <button class="toggle" data-range="selected">Piece</button>
-            <button class="toggle" data-range="comfort">Confort</button>
-            <button class="toggle" data-range="full">Complet</button>
-            <button class="toggle" data-range="manual">Manuel</button>
-          </div>
-          <div class="control manual-range" id="manual-range">
-            <div class="range-pair">
-              <label>T min <strong id="label-x-min">16 °C</strong></label>
-              <label>T max <strong id="label-x-max">30 °C</strong></label>
-            </div>
-            <div class="dual-slider" id="manual-x-dual">
-              <span class="dual-track"></span>
-              <input id="manual-x-min" type="range" min="-15" max="38" step="0.5" value="16">
-              <input id="manual-x-max" type="range" min="-15" max="38" step="0.5" value="30">
-            </div>
-            <div class="range-hints"><span>-15 °C</span><span>0 °C</span><span>38 °C</span></div>
-            <div class="range-pair" style="margin-top:10px">
-              <label>HA min <strong id="label-y-min">2 g/kg</strong></label>
-              <label>HA max <strong id="label-y-max">16 g/kg</strong></label>
-            </div>
-            <div class="dual-slider" id="manual-y-dual">
-              <span class="dual-track"></span>
-              <input id="manual-y-min" type="range" min="0" max="24" step="0.5" value="2">
-              <input id="manual-y-max" type="range" min="0" max="24" step="0.5" value="16">
-            </div>
-            <div class="range-hints"><span>0 g/kg</span><span>12</span><span>24 g/kg</span></div>
-          </div>
-        </section>
+        </div>
         <section class="panel-section outdoor-zone" id="outdoor-zone">
           <button class="section-title" data-section-toggle="outdoor-list-wrap">
-            <h2>Exterieur</h2><span class="section-arrow">⌄</span>
+            <h2>Extérieur</h2><span class="section-metric" id="comfort-basis-chip" title="Tpma Givoni indisponible">☼ --</span><span class="section-arrow">⌄</span>
           </button>
           <div class="section-body" id="outdoor-list-wrap">
             <div class="room-list" id="outdoor-list"></div>
@@ -409,7 +762,7 @@ const template = `
         </section>
         <section class="panel-section" id="rooms-section">
           <button class="section-title" data-section-toggle="room-list-wrap">
-            <h2>Pieces</h2><span class="section-arrow">⌄</span>
+            <h2>Intérieur</h2><span class="section-arrow">⌄</span>
           </button>
           <div class="section-body" id="room-list-wrap">
             <div class="room-list" id="room-list"></div>
@@ -419,14 +772,65 @@ const template = `
     </aside>
     <section class="stage glass">
       <div class="topbar">
-        <h1>Diagramme psychrometrique Givoni-Milne</h1>
-        <span class="badge" id="clock">--:--:--</span>
-        <span class="badge" id="global-score">Score --</span>
+        <div class="topbar-row">
+          <div class="stage-title">
+            <h1>Dona Psychro</h1>
+            <p>Cockpit psychrometrique temps reel: confort, trajectoires, cadrage et actions climatiques par piece.</p>
+          </div>
+          <span class="pressure-pill" title="Pression atmosphérique mesurée"><span class="context-symbol">◉</span><strong id="label-pressure">-- hPa</strong></span>
+          <span class="badge" id="clock">--:--:--</span>
+          <span class="badge" id="global-score">Score --</span>
+        </div>
+        <div class="chart-control-strip">
+          <div class="tool-groups">
+            <div class="tool-group">
+              <span class="tool-label">Affichage</span>
+              <div class="control-cluster">
+                <button class="toggle active" data-toggle="zones" title="Afficher les domaines bioclimatiques"><span class="mini-icon">▱</span><span class="toggle-text">Zones</span></button>
+                <button class="toggle active" data-toggle="vectors" title="Afficher les vecteurs d'action"><span class="mini-icon">↘</span><span class="toggle-text">Actions</span></button>
+                <button class="toggle" data-toggle="floorLinks" title="Relier les capteurs par étage Home Assistant"><span class="mini-icon">⌁</span><span class="toggle-text">Étages</span></button>
+              </div>
+            </div>
+            <div class="tool-group">
+              <span class="tool-label">Cadrage</span>
+              <div class="control-cluster">
+                <button class="toggle active" data-range="auto" title="Cadrage automatique"><span class="mini-icon">◎</span><span class="toggle-text">Auto</span></button>
+                <button class="toggle" data-range="selected" title="Cadrage sur la pièce sélectionnée"><span class="mini-icon">●</span><span class="toggle-text">Pièce</span></button>
+                <button class="toggle" data-range="comfort" title="Cadrage zone de confort"><span class="mini-icon">◇</span><span class="toggle-text">Confort</span></button>
+                <button class="toggle" data-range="full" title="Cadrage complet"><span class="mini-icon">□</span><span class="toggle-text">Complet</span></button>
+                <button class="toggle" data-range="manual" title="Cadrage manuel par rectangle, molette conservée"><span class="mini-icon">⌕</span><span class="toggle-text">Manuel</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="control manual-range" id="manual-range">
+          <div class="range-pair">
+            <label>T min <strong id="label-x-min">16 °C</strong></label>
+            <label>T max <strong id="label-x-max">30 °C</strong></label>
+          </div>
+          <div class="dual-slider" id="manual-x-dual">
+            <span class="dual-track"></span>
+            <input id="manual-x-min" type="range" min="-15" max="38" step="0.5" value="16">
+            <input id="manual-x-max" type="range" min="-15" max="38" step="0.5" value="30">
+          </div>
+          <div class="range-hints"><span>-15 °C</span><span>0 °C</span><span>38 °C</span></div>
+          <div class="range-pair" style="margin-top:10px">
+            <label>HA min <strong id="label-y-min">2 g/kg</strong></label>
+            <label>HA max <strong id="label-y-max">16 g/kg</strong></label>
+          </div>
+          <div class="dual-slider" id="manual-y-dual">
+            <span class="dual-track"></span>
+            <input id="manual-y-min" type="range" min="0" max="24" step="0.5" value="2">
+            <input id="manual-y-max" type="range" min="0" max="24" step="0.5" value="16">
+          </div>
+          <div class="range-hints"><span>0 g/kg</span><span>12</span><span>24 g/kg</span></div>
+        </div>
       </div>
       <div class="chart-wrap">
         <div id="chart"></div>
         <div class="chart-hit-layer" id="chart-hit-layer"></div>
         <div class="chart-tooltip" id="chart-tooltip"></div>
+        <div class="chart-legend" id="chart-legend"></div>
         <span class="axis-title-overlay x">Température sèche (°C)</span>
         <span class="axis-title-overlay y">Humidité absolue (g/kg d'air sec)</span>
       </div>
@@ -438,12 +842,21 @@ const template = `
       </header>
       <div class="pane-scroll">
         <div class="metric-grid">
-          <div class="metric"><span>T sec</span><strong id="m-temp">--</strong></div>
-          <div class="metric"><span>HR</span><strong id="m-rh">--</strong></div>
-          <div class="metric"><span>HA</span><strong id="m-ha">--</strong></div>
-          <div class="metric"><span>Enthalpie</span><strong id="m-h">--</strong></div>
-          <div class="metric"><span>Rosee</span><strong id="m-dew">--</strong></div>
-          <div class="metric"><span>Bulbe humide</span><strong id="m-wet">--</strong></div>
+          <div class="metric" title="Température sèche"><span class="metric-icon">℃ T sec</span><strong id="m-temp">--</strong></div>
+          <div class="metric" title="Humidité relative"><span class="metric-icon">◌ HR</span><strong id="m-rh">--</strong></div>
+          <div class="metric" title="Humidité absolue, rapport d'humidité de l'air sec"><span class="metric-icon">≋ HA</span><strong id="m-ha">--</strong></div>
+          <div class="metric" title="Enthalpie de l'air humide"><span class="metric-icon">∑ Enthalpie</span><strong id="m-h">--</strong></div>
+          <div class="metric" title="Point de rosée"><span class="metric-icon">◇ Rosée</span><strong id="m-dew">--</strong></div>
+          <div class="metric" title="Température de bulbe humide"><span class="metric-icon">≈ Bulbe humide</span><strong id="m-wet">--</strong></div>
+        </div>
+        <div class="air-quality" id="air-quality">
+          <h2>Qualité d'air</h2>
+          <div class="air-grid">
+            <div class="metric" title="Dioxyde de carbone"><span class="metric-icon">CO₂</span><strong id="aq-co2">--</strong></div>
+            <div class="metric" title="Composés organiques volatils"><span class="metric-icon">COV</span><strong id="aq-voc">--</strong></div>
+            <div class="metric" title="Bruit ambiant"><span class="metric-icon">dB</span><strong id="aq-noise">--</strong></div>
+            <div class="metric" title="Éclairement"><span class="metric-icon">lx</span><strong id="aq-light">--</strong></div>
+          </div>
         </div>
         <div class="action-card">
           <b id="action-title">Action</b>
@@ -465,17 +878,79 @@ const template = `
           </div>
         </div>
         <div class="fan-control" id="fan-control">
-          <label><span id="fan-control-name">Ventilateur</span><strong id="fan-control-value">0</strong></label>
+          <label class="fan-head">
+            <span id="fan-control-name">Ventilateur</span>
+            <strong class="fan-command-chip" id="fan-command-chip">
+              <i class="fan-status synced" id="fan-status-icon">✓</i>
+              <span id="fan-control-value">0</span>
+            </strong>
+          </label>
           <div class="instrument fan" id="fan-command-instrument">
             <span class="instrument-track"></span>
             <span class="zero-marker"></span>
             <input id="fan-command" type="range" min="-6" max="6" step="1" value="0">
             <div class="range-hints"><span>Aspiration</span><span>⏻</span><span>Soufflage</span></div>
           </div>
+          <div class="fan-sync" id="fan-sync"><strong id="fan-sync-label">retour confirme</strong></div>
         </div>
         <div class="notice" id="notice"></div>
       </div>
     </aside>
+    <div class="config-modal" id="config-modal" aria-hidden="true">
+      <div class="config-sheet">
+        <div class="config-head">
+          <div>
+            <h1>Sources de données</h1>
+            <p>Configurer le temps réel, l'historique et le backend de calcul sans exposer de secret dans le navigateur.</p>
+          </div>
+          <button class="config-close" id="config-close" title="Fermer">×</button>
+        </div>
+        <div class="config-body">
+          <div class="config-note">
+            En mode intégré, Dona utilise la box locale. En mode portable, MQTT transporte les mesures live et une API serveur fournit l'historique. Les tokens InfluxDB, MQTT ou API restent côté serveur.
+          </div>
+          <div class="config-grid">
+            <div class="config-field">
+              <label>Mode</label>
+              <select id="influx-mode">
+                <option value="local_panel">Intégration locale autonome</option>
+                <option value="mqtt_api">MQTT live + API historique</option>
+                <option value="snapshot">Snapshot JSON serveur</option>
+                <option value="python_core">Noyau Python Dona</option>
+              </select>
+            </div>
+            <div class="config-field">
+              <label>Broker MQTT</label>
+              <input id="influx-url" placeholder="wss://broker.example.com/mqtt">
+            </div>
+            <div class="config-field">
+              <label>Topic live</label>
+              <input id="mqtt-topic" placeholder="dona/site/+/state">
+            </div>
+            <div class="config-field">
+              <label>API historique</label>
+              <input id="history-api-url" placeholder="https://api.example.com/history">
+            </div>
+            <div class="config-field">
+              <label>Fenêtre API</label>
+              <input id="history-api-window" placeholder="7d">
+            </div>
+            <div class="config-field">
+              <label>Secret</label>
+              <input value="Côté serveur uniquement" disabled>
+            </div>
+            <div class="config-field full">
+              <label>Contrat proposé</label>
+              <textarea id="influx-snippet" readonly></textarea>
+            </div>
+          </div>
+          <div class="config-actions">
+            <button class="toggle" id="influx-generate">Générer proposition</button>
+            <button class="toggle active" id="influx-copy">Copier</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </main>
 `;
 
@@ -558,6 +1033,15 @@ function scoreBgColor(score, alpha) {
   return `hsla(${hue} 78% 50% / ${alpha})`;
 }
 
+function floorSortKey(floor) {
+  const label = String(floor || "").toLowerCase();
+  if (label.includes("rdc") || label.includes("rez")) return 0;
+  const numeric = Number(label.replace(/[^\d.-]/g, ""));
+  if (Number.isFinite(numeric)) return numeric;
+  if (label.includes("ext")) return -10;
+  return 99;
+}
+
 function ensurePlotly() {
   if (window.Plotly) return Promise.resolve(window.Plotly);
   if (!window.__donaPlotlyPromise) {
@@ -582,12 +1066,13 @@ class DonaPsychroPanel extends HTMLElement {
       zones: true,
       trails: true,
       vectors: true,
+      floorLinks: false,
       night: false,
       rangeMode: "auto",
       selected: "living",
       pressure: 1009,
       historyHours: 12,
-      comfortBasisDays: 7,
+      comfortBasisDays: COMFORT_BASIS_DAYS,
       historyStatus: "pending",
       manualRange: { xMin: 16, xMax: 30, yMin: 2, yMax: 16 },
       outdoorSelected: new Set(CONFIG.rooms.filter(room => room.outdoor).map(room => room.id))
@@ -599,12 +1084,18 @@ class DonaPsychroPanel extends HTMLElement {
     this._historyTimer = 0;
     this._historyKey = "";
     this._comfortHistoryTimer = 0;
+    this._fanPending = new Map();
+    this._fanSendTimers = new Map();
+    this._fanEditing = false;
     this._comfortHistoryKey = "";
     this._bound = false;
     this._plotEventsBound = false;
     this._clampingPlot = false;
     this._lastTooltipModel = null;
     this._lastRanges = { x: [X_DEFAULT_MIN, X_MAX], y: [Y_MIN, Y_MAX] };
+    this._areaById = new Map();
+    this._floorById = new Map();
+    this._registryLoadStarted = false;
   }
 
   connectedCallback() {
@@ -628,6 +1119,7 @@ class DonaPsychroPanel extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this.scheduleRegistryLoad();
     this.applyHassState();
     this.scheduleHistoryLoad(false);
     this.scheduleComfortHistoryLoad(false);
@@ -642,15 +1134,11 @@ class DonaPsychroPanel extends HTMLElement {
     this._panel = panel;
     const hours = Number(panel?.config?.history_hours);
     if (Number.isFinite(hours)) {
-      this.state.historyHours = Math.max(2, Math.min(24, hours));
+      this.state.historyHours = Math.max(0, Math.min(24, hours));
+      this.state.trails = this.state.historyHours > 0;
       this.$("trail-hours").value = String(this.state.historyHours);
-      this.$("label-trail").textContent = `${this.state.historyHours} h`;
-    }
-    const basisDays = Number(panel?.config?.comfort_basis_days);
-    if (Number.isFinite(basisDays)) {
-      this.state.comfortBasisDays = Math.max(1, Math.min(10, basisDays));
-      this.$("comfort-basis-days").value = String(this.state.comfortBasisDays);
-      this.$("label-comfort-basis").textContent = `${this.state.comfortBasisDays} j`;
+      this.updateTraceLabel();
+      this.updateInstrumentControls();
     }
   }
 
@@ -660,6 +1148,41 @@ class DonaPsychroPanel extends HTMLElement {
 
   $(id) {
     return this.shadowRoot.getElementById(id);
+  }
+
+  scheduleRegistryLoad() {
+    if (!this._hass?.callWS || this._registryLoadStarted) return;
+    this._registryLoadStarted = true;
+    window.setTimeout(() => this.loadHaRegistries(), 80);
+  }
+
+  async loadHaRegistries() {
+    if (!this._hass?.callWS) return;
+    try {
+      const [areas, floors] = await Promise.all([
+        this._hass.callWS({ type: "config/area_registry/list" }),
+        this._hass.callWS({ type: "config/floor_registry/list" })
+      ]);
+      this._areaById = new Map((areas || []).map(area => [area.area_id || area.id, area]));
+      this._floorById = new Map((floors || []).map(floor => [floor.floor_id || floor.id, floor]));
+      this.applyRoomRegistryMetadata();
+      this.plot();
+    } catch (error) {
+      this.setNotice(`Registre zones/etages HA indisponible: ${error.message || error}`);
+    }
+  }
+
+  applyRoomRegistryMetadata() {
+    this.rooms.forEach(room => {
+      const area = this._areaById.get(room.areaId || room.id);
+      if (!area) return;
+      room.areaName = area.name || room.name;
+      room.floorId = area.floor_id || room.floorId;
+      const floor = this._floorById.get(room.floorId);
+      room.floor = floor?.name || room.floor || "Sans étage";
+      if (!this._hass?.states?.[room.temp] && area.temperature_entity_id) room.temp = area.temperature_entity_id;
+      if (!this._hass?.states?.[room.rh] && area.humidity_entity_id) room.rh = area.humidity_entity_id;
+    });
   }
 
   bind() {
@@ -687,6 +1210,13 @@ class DonaPsychroPanel extends HTMLElement {
         section?.classList.toggle("collapsed");
       });
     });
+    this.shadowRoot.addEventListener("click", event => {
+      const opener = event.target?.closest?.("[data-config-open]");
+      if (!opener) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.showConfigModal();
+    }, true);
     ["manual-x-min", "manual-x-max", "manual-y-min", "manual-y-max"].forEach(id => {
       this.$(id).addEventListener("input", () => {
         this.state.manualRange = this.normalizedManualRange();
@@ -696,19 +1226,32 @@ class DonaPsychroPanel extends HTMLElement {
     });
     this.$("trail-hours").addEventListener("input", event => {
       this.state.historyHours = Number(event.target.value);
-      this.$("label-trail").textContent = `${this.state.historyHours} h`;
+      this.state.trails = this.state.historyHours > 0;
+      this.updateTraceLabel();
+      this.updateInstrumentControls();
       this.scheduleHistoryLoad(true);
       this.plot();
     });
-    this.$("comfort-basis-days").addEventListener("input", event => {
-      this.state.comfortBasisDays = Number(event.target.value);
-      this.$("label-comfort-basis").textContent = `${this.state.comfortBasisDays} j`;
-      this.updateInstrumentControls();
-      this.scheduleComfortHistoryLoad(true);
-      this.plot();
+    const fanSlider = this.$("fan-command");
+    fanSlider.addEventListener("pointerdown", () => { this._fanEditing = true; });
+    fanSlider.addEventListener("touchstart", () => { this._fanEditing = true; }, { passive: true });
+    fanSlider.addEventListener("focus", () => { this._fanEditing = true; });
+    fanSlider.addEventListener("blur", () => { this._fanEditing = false; });
+    fanSlider.addEventListener("change", event => {
+      this._fanEditing = false;
+      this.sendFanCommand(Number(event.target.value));
     });
-    this.$("fan-command").addEventListener("change", event => this.sendFanCommand(Number(event.target.value)));
-    this.$("fan-command").addEventListener("input", event => this.updateFanDisplay(Number(event.target.value)));
+    fanSlider.addEventListener("input", event => {
+      const room = this.selectedRoom();
+      const state = room?.fanCommand ? this.fanCommandState(room) : {};
+      this.updateFanDisplay(Number(event.target.value), { ...state, preview: true });
+    });
+    this.$("config-close")?.addEventListener("click", () => this.hideConfigModal());
+    this.$("config-modal")?.addEventListener("click", event => {
+      if (event.target === this.$("config-modal")) this.hideConfigModal();
+    });
+    this.$("influx-generate")?.addEventListener("click", () => this.generateInfluxSnippet());
+    this.$("influx-copy")?.addEventListener("click", () => this.copyInfluxSnippet());
     const chartWrap = this.shadowRoot.querySelector(".chart-wrap");
     chartWrap?.addEventListener("mousemove", event => this.updateChartTooltip(event), true);
     chartWrap?.addEventListener("pointermove", event => this.updateChartTooltip(event), true);
@@ -755,12 +1298,12 @@ class DonaPsychroPanel extends HTMLElement {
   }
 
   updateInstrumentControls() {
-    const basis = this.$("comfort-basis-instrument");
-    if (basis) {
-      const value = Number(this.$("comfort-basis-days").value);
-      const right = 100 - clamp((value - 1) / 9 * 100, 0, 100);
-      basis.style.setProperty("--fill-left", "0%");
-      basis.style.setProperty("--fill-right", `${right}%`);
+    const trail = this.$("trail-instrument");
+    if (trail) {
+      const value = Number(this.$("trail-hours").value);
+      const right = 100 - clamp(value / 24 * 100, 0, 100);
+      trail.style.setProperty("--fill-left", "0%");
+      trail.style.setProperty("--fill-right", `${right}%`);
     }
     const fan = this.$("fan-command-instrument");
     if (fan) {
@@ -770,6 +1313,12 @@ class DonaPsychroPanel extends HTMLElement {
       fan.style.setProperty("--fill-left", `${left}%`);
       fan.style.setProperty("--fill-right", `${right}%`);
     }
+  }
+
+  updateTraceLabel() {
+    const hours = Math.round(Number(this.state.historyHours) || 0);
+    const label = hours <= 0 ? "off" : hours === 1 ? "1 h" : `${hours} h`;
+    this.$("label-trail").textContent = label;
   }
 
   numericState(entityId) {
@@ -788,6 +1337,7 @@ class DonaPsychroPanel extends HTMLElement {
 
   applyHassState() {
     if (!this._hass) return;
+    this.applyRoomRegistryMetadata();
     const pressure = this.numericState(CONFIG.pressureEntity);
     if (pressure !== null) this.state.pressure = pressure;
     this.rooms.forEach(room => {
@@ -806,12 +1356,15 @@ class DonaPsychroPanel extends HTMLElement {
         ? updated.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
         : "inconnue";
     });
-    this.$("label-pressure").textContent = `${this.state.pressure.toFixed(1)} hPa mesure`;
-    this.$("status").textContent = "Home Assistant live";
+    this.$("label-pressure").textContent = `${this.state.pressure.toFixed(1)} hPa`;
+    this.shadowRoot.querySelectorAll(".live-label").forEach(label => {
+      label.textContent = this._hass ? "Système live" : "Source live";
+    });
   }
 
   selectedRoom() {
-    return this.rooms.find(room => room.id === this.state.selected) || this.rooms[2];
+    const selected = this.rooms.find(room => room.id === this.state.selected && (!room.outdoor || this.outdoorVisible(room)));
+    return selected || this.rooms.find(room => !room.outdoor && Number.isFinite(room.t)) || this.rooms[2];
   }
 
   outdoorVisible(room) {
@@ -847,9 +1400,36 @@ class DonaPsychroPanel extends HTMLElement {
   comfortPoint() {
     const patio = this.patio();
     if (this.comfortBasis && Number.isFinite(this.comfortBasis.t)) return this.comfortBasis;
-    return { t: patio.t, rh: patio.rhValue, w: patio.w, source: "instantane patio" };
+    return {
+      t: patio.t,
+      rh: patio.rhValue,
+      w: patio.w,
+      source: "instantane patio",
+      method: "Repli instantané faute d'historique extérieur suffisant."
+    };
   }
 
+  updateComfortBasisChip() {
+    const chip = this.$("comfort-basis-chip");
+    if (!chip) return;
+    const basis = this.comfortPoint();
+    if (!basis || !Number.isFinite(basis.t)) {
+      chip.textContent = "☼ --";
+      chip.title = "Tpma extérieure indisponible.";
+      return;
+    }
+    const isWeighted = basis === this.comfortBasis;
+    chip.textContent = isWeighted ? `☼ 7 j · ${basis.t.toFixed(1)} °C` : `☼ instant. · ${basis.t.toFixed(1)} °C`;
+    chip.title = isWeighted
+      ? `${basis.method} Donnees utilisees: ${basis.dailyCount || 0} tranches journalieres, ${basis.count || 0} mesures. Cette reference unique de temperature exterieure prevalente deplace la zone de confort et sert aux scores et actions.`
+      : `${basis.method} Cette valeur est temporaire jusqu'au chargement de l'historique extérieur.`;
+  }
+
+  // Geometric psychrometric score used by the visual panel.
+  // The unique adaptive comfort center is computed from comfortPoint(); the
+  // score decreases with dry-bulb distance and humidity-ratio distance. Points
+  // outside the comfort polygon are deliberately capped so an apparent near
+  // center point cannot be shown as excellent when it crossed a boundary.
   score(room, model, comfortPoly = null) {
     const dT = room.t - model.centerT;
     const dW = room.w - model.centerW;
@@ -1050,7 +1630,7 @@ class DonaPsychroPanel extends HTMLElement {
         mode: "lines",
         line: {
           color: rgba(color, alpha),
-          width: selected ? 3.2 : 2.05,
+          width: selected ? 2.45 : 1.45,
           shape: "spline",
           smoothing: 1.25,
           dash
@@ -1090,7 +1670,7 @@ class DonaPsychroPanel extends HTMLElement {
       mode: "lines+markers",
       line: {
         color: rgba(room.color, selected ? .78 : .34),
-        width: selected ? 2.3 : 1.35,
+        width: selected ? 1.65 : .9,
         dash: selected ? "solid" : "dot",
         shape: "spline",
         smoothing: .85
@@ -1108,12 +1688,98 @@ class DonaPsychroPanel extends HTMLElement {
     };
   }
 
+  roomHaloTrace(room) {
+    const selected = room.id === this.state.selected;
+    const size = selected ? 27 : room.outdoor ? 22 : 20;
+    return {
+      x: [room.t],
+      y: [room.w],
+      type: "scatter",
+      mode: "markers",
+      marker: {
+        color: rgba(room.color, selected ? .16 : .08),
+        size,
+        symbol: "circle",
+        opacity: room.outdoor ? .78 : 1,
+        line: { color: rgba(room.color, selected ? .62 : .34), width: selected ? 1.25 : .9 }
+      },
+      name: `${room.name} - halo`,
+      hoverinfo: "skip",
+      showlegend: false
+    };
+  }
+
+  floorLinkTraces() {
+    const groups = new Map();
+    this.rooms
+      .filter(room => !room.outdoor && Number.isFinite(room.t) && Number.isFinite(room.w))
+      .forEach(room => {
+        const floor = room.floor || "Intérieur";
+        if (!groups.has(floor)) groups.set(floor, []);
+        groups.get(floor).push(room);
+      });
+    const palette = ["#7dd3fc", "#a78bfa", "#34d399", "#f59e0b", "#fb7185"];
+    const traces = [];
+    [...groups.entries()].filter(([, rooms]) => rooms.length > 1).forEach(([floor, rooms], index) => {
+      const color = palette[index % palette.length];
+      const center = {
+        t: rooms.reduce((sum, room) => sum + room.t, 0) / rooms.length,
+        w: rooms.reduce((sum, room) => sum + room.w, 0) / rooms.length
+      };
+      const x = [];
+      const y = [];
+      const customdata = [];
+      rooms.forEach(room => {
+        x.push(room.t, center.t, null);
+        y.push(room.w, center.w, null);
+        customdata.push([floor, room.name], [floor, "barycentre"], [floor, ""]);
+      });
+      traces.push({
+        x, y, customdata,
+        type: "scatter",
+        mode: "lines",
+        line: {
+          color: rgba(color, .62),
+          width: 1.6,
+          dash: "dot",
+          shape: "spline",
+          smoothing: 1.1
+        },
+        name: `Réseau ${floor}`,
+        hovertemplate: `<b>%{customdata[0]}</b><br>%{customdata[1]}<extra></extra>`,
+        showlegend: false
+      });
+      traces.push({
+        x: [center.t],
+        y: [center.w],
+        text: [`${floor}`],
+        customdata: [[floor, `${rooms.length} capteurs`]],
+        type: "scatter",
+        mode: "markers+text",
+        textposition: "top center",
+        textfont: { color: rgba(color, .92), size: 11 },
+        marker: {
+          color: rgba(color, .18),
+          size: 22,
+          symbol: "circle",
+          line: { color: rgba(color, .72), width: 1.2 }
+        },
+        name: `Barycentre ${floor}`,
+        hovertemplate: `<b>%{customdata[0]}</b><br>%{customdata[1]}<br>T: %{x:.1f} °C<br>HA: %{y:.2f} g/kg<extra></extra>`,
+        showlegend: false
+      });
+    });
+    return traces;
+  }
+
   humidityLabelTraces(P, ranges) {
     const xMin = ranges?.x?.[0] ?? X_MIN;
     const xMax = ranges?.x?.[1] ?? X_MAX;
     const yMin = ranges?.y?.[0] ?? Y_MIN;
     const yMax = ranges?.y?.[1] ?? Y_MAX;
-    return Array.from({ length: 10 }, (_, i) => (i + 1) * 10).map(rh => {
+    const compact = this._compactChart;
+    const labels = compact ? [20, 40, 60, 80, 100] : Array.from({ length: 10 }, (_, i) => (i + 1) * 10);
+    return labels.map(rh => {
       const candidates = linspace(xMin + .5, xMax - .7, 180).filter(t => {
         const w = mixing(t, rh, P);
         return w >= yMin + .18 && w <= yMax - .18;
@@ -1128,7 +1794,7 @@ class DonaPsychroPanel extends HTMLElement {
         type: "scatter",
         mode: "text",
         textposition: "middle left",
-        textfont: { color: rh === 100 ? "rgba(226,232,240,.94)" : "rgba(203,213,225,.82)", size: 11 },
+        textfont: { color: rh === 100 ? "rgba(226,232,240,.90)" : "rgba(203,213,225,.68)", size: compact ? 8 : 11 },
         hoverinfo: "skip",
         showlegend: false
       };
@@ -1178,14 +1844,13 @@ class DonaPsychroPanel extends HTMLElement {
     const { C, V, VN, M, EC, model } = this.givoniPolygons(comfort.t, P);
     const ranges = this.rangesFor(this.state.rangeMode, model);
     this._lastRanges = ranges;
+    const chartWrap = this.$("chart-wrap");
+    const compactChart = (chartWrap?.clientWidth || 0) < 720 || (chartWrap?.clientHeight || 0) < 520;
+    this._compactChart = compactChart;
+    const plotMargin = compactChart ? { l: 12, r: 34, t: 8, b: 38 } : { ...PLOT_MARGIN };
     const traces = [];
     const tempRange = linspace(X_MIN, X_MAX, 420);
-
-    if (this.comfortBasis && Number.isFinite(this.comfortBasis.t)) {
-      this.$("label-comfort-basis").textContent = `${this.state.comfortBasisDays} j · ${this.comfortBasis.t.toFixed(1)} °C`;
-    } else {
-      this.$("label-comfort-basis").textContent = `${this.state.comfortBasisDays} j · instant.`;
-    }
+    this.updateComfortBasisChip();
 
     if (this.state.zones) {
       traces.push(this.polyTrace(V, "Ventilation nocturne", "rgba(14,116,144,.055)", "rgba(125,211,252,.34)"));
@@ -1194,7 +1859,7 @@ class DonaPsychroPanel extends HTMLElement {
       traces.push(this.polyTrace(EC, "Rafraichissement evaporatif", "rgba(88,28,135,.052)", "rgba(167,139,250,.32)"));
       traces.push(this.polyTrace(C, "Zone de confort adaptatif", "rgba(20,83,45,.30)", "rgba(34,197,94,.70)"));
       traces.push(...this.comfortContourTraces(C, model));
-      traces.push(this.zoneHoverTrace(C, "Zone de confort adaptatif", "#34d399", `Base exterieure: ${comfort.source || "patio"}<br>Centre: ${model.centerT.toFixed(1)} °C / ${model.centerW.toFixed(2)} g/kg`));
+      traces.push(this.zoneHoverTrace(C, "Zone de confort adaptatif", "#34d399", `Reference: ${comfort.source || "patio"}<br>${comfort.method || ""}<br>Centre: ${model.centerT.toFixed(1)} °C / ${model.centerW.toFixed(2)} g/kg`));
       traces.push(this.zoneHoverTrace(VN, "Ventilation naturelle", "#60a5fa", "Domaine bioclimatique indicatif"));
       traces.push(this.zoneHoverTrace(V, "Ventilation nocturne", "#7dd3fc", "Domaine bioclimatique indicatif"));
     }
@@ -1214,6 +1879,7 @@ class DonaPsychroPanel extends HTMLElement {
     traces.push(...this.humidityLabelTraces(P, ranges));
 
     if (this.state.trails) traces.push(...this.comfortTrailTraces(this.outdoorComfortHistory, P));
+    if (this.state.floorLinks) traces.push(...this.floorLinkTraces());
 
     this.rooms.forEach(room => {
       if (room.outdoor && !this.outdoorVisible(room)) return;
@@ -1226,6 +1892,7 @@ class DonaPsychroPanel extends HTMLElement {
           room.id === this.state.selected
         ));
       }
+      traces.push(this.roomHaloTrace(room));
       traces.push({
         x: [room.t], y: [room.w], type: "scatter", mode: "markers",
         marker: {
@@ -1236,7 +1903,7 @@ class DonaPsychroPanel extends HTMLElement {
           line: { width: 0 }
         },
         name: room.name,
-        showlegend: true,
+        showlegend: false,
         hovertemplate: `<b>${room.name}</b><br>Derniere mesure: ${room.updatedLabel || "inconnue"}<br>T: %{x:.1f} °C<br>HA: %{y:.2f} g/kg<br>HR: ${room.rhValue.toFixed(0)} %<br>Zone: ${this.zone(room, model, C)}<extra></extra>`
       });
     });
@@ -1256,23 +1923,23 @@ class DonaPsychroPanel extends HTMLElement {
     window.Plotly.react(this.$("chart"), traces, {
       paper_bgcolor: "rgba(0,0,0,0)",
       plot_bgcolor: "rgba(0,0,0,0)",
-      dragmode: "pan",
-      margin: { ...PLOT_MARGIN },
+      dragmode: this.state.rangeMode === "manual" ? "zoom" : "pan",
+      margin: plotMargin,
       xaxis: {
-        range: ranges.x, dtick: 1, zeroline: false,
+        range: ranges.x, dtick: compactChart ? 2 : 1, nticks: compactChart ? 7 : undefined, tickangle: 0, zeroline: false,
         gridcolor: "rgba(226,232,240,.10)", linecolor: "rgba(226,232,240,.35)",
-        tickfont: { color: "#9fb2ba", size: 11 },
-        automargin: true,
+        tickfont: { color: "#9fb2ba", size: compactChart ? 8 : 11 },
+        automargin: !compactChart,
         constrain: "domain",
         minallowed: X_MIN,
         maxallowed: X_MAX
       },
       yaxis: {
-        range: ranges.y, dtick: 1, zeroline: false,
+        range: ranges.y, dtick: compactChart ? 2 : 1, nticks: compactChart ? 7 : undefined, zeroline: false,
         gridcolor: "rgba(226,232,240,.10)", linecolor: "rgba(226,232,240,.35)",
-        tickfont: { color: "#9fb2ba", size: 11 },
+        tickfont: { color: "#9fb2ba", size: compactChart ? 8 : 11 },
         side: "right",
-        automargin: true,
+        automargin: !compactChart,
         constrain: "domain",
         minallowed: Y_MIN,
         maxallowed: Y_MAX
@@ -1284,7 +1951,7 @@ class DonaPsychroPanel extends HTMLElement {
         orientation: "h",
         itemsizing: "constant"
       },
-      showlegend: true,
+      showlegend: false,
       hovermode: "closest",
       hoverdistance: 42,
       spikedistance: -1,
@@ -1302,6 +1969,7 @@ class DonaPsychroPanel extends HTMLElement {
       modeBarButtonsToRemove: ["lasso2d", "select2d"]
     });
     this.renderSide(model, patio);
+    this.renderLegend();
     this.bindPlotEvents();
     this.renderHitMarkers();
     window.setTimeout(() => this.renderHitMarkers(), 250);
@@ -1315,9 +1983,24 @@ class DonaPsychroPanel extends HTMLElement {
       if (this._clampingPlot || !event) return;
       if ("xaxis.range[0]" in event && "xaxis.range[1]" in event) {
         this._lastRanges.x = [Number(event["xaxis.range[0]"]), Number(event["xaxis.range[1]"])];
+      } else if (Array.isArray(event["xaxis.range"])) {
+        this._lastRanges.x = [Number(event["xaxis.range"][0]), Number(event["xaxis.range"][1])];
       }
       if ("yaxis.range[0]" in event && "yaxis.range[1]" in event) {
         this._lastRanges.y = [Number(event["yaxis.range[0]"]), Number(event["yaxis.range[1]"])];
+      } else if (Array.isArray(event["yaxis.range"])) {
+        this._lastRanges.y = [Number(event["yaxis.range"][0]), Number(event["yaxis.range"][1])];
+      }
+      if (this.state.rangeMode === "manual" && this._lastRanges.x?.length === 2 && this._lastRanges.y?.length === 2) {
+        const xRange = this.clampedRange(this._lastRanges.x, X_MIN, X_MAX, 2);
+        const yRange = this.clampedRange(this._lastRanges.y, Y_MIN, Y_MAX, 1.5);
+        this.state.manualRange = {
+          xMin: xRange[0],
+          xMax: xRange[1],
+          yMin: yRange[0],
+          yMax: yRange[1]
+        };
+        this.updateManualRangeControls();
       }
       window.requestAnimationFrame(() => this.renderHitMarkers());
       if (
@@ -1334,27 +2017,53 @@ class DonaPsychroPanel extends HTMLElement {
     });
   }
 
-  chartCoordinates(event) {
+  plotAxes() {
     const chart = this.$("chart");
-    const ranges = this._lastRanges;
-    if (!chart || !ranges?.x || !ranges?.y) return null;
+    const layout = chart?._fullLayout;
+    const xaxis = layout?.xaxis;
+    const yaxis = layout?.yaxis;
+    if (!chart || !xaxis || !yaxis) return null;
     const rect = chart.getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const py = event.clientY - rect.top;
-    const plotW = Math.max(1, rect.width - PLOT_MARGIN.l - PLOT_MARGIN.r);
-    const plotH = Math.max(1, rect.height - PLOT_MARGIN.t - PLOT_MARGIN.b);
-    const plotX = px - PLOT_MARGIN.l;
-    const plotY = py - PLOT_MARGIN.t;
+    return {
+      chart,
+      rect,
+      xaxis,
+      yaxis,
+      plotW: xaxis._length || Math.max(1, rect.width - PLOT_MARGIN.l - PLOT_MARGIN.r),
+      plotH: yaxis._length || Math.max(1, rect.height - PLOT_MARGIN.t - PLOT_MARGIN.b),
+      xOffset: xaxis._offset ?? PLOT_MARGIN.l,
+      yOffset: yaxis._offset ?? PLOT_MARGIN.t
+    };
+  }
+
+  chartCoordinates(event) {
+    const ranges = this._lastRanges;
+    const axes = this.plotAxes();
+    if (!axes || !ranges?.x || !ranges?.y) return null;
+    const px = event.clientX - axes.rect.left;
+    const py = event.clientY - axes.rect.top;
+    const plotX = px - axes.xOffset;
+    const plotY = py - axes.yOffset;
+    const plotW = axes.plotW;
+    const plotH = axes.plotH;
     if (plotX < -8 || plotY < -8 || plotX > plotW + 8 || plotY > plotH + 8) return null;
     const xSpan = ranges.x[1] - ranges.x[0];
     const ySpan = ranges.y[1] - ranges.y[0];
+    const t = typeof axes.xaxis.p2l === "function"
+      ? axes.xaxis.p2l(plotX)
+      : ranges.x[0] + (plotX / plotW) * xSpan;
+    const w = typeof axes.yaxis.p2l === "function"
+      ? axes.yaxis.p2l(plotY)
+      : ranges.y[1] - (plotY / plotH) * ySpan;
     return {
       px,
       py,
-      t: ranges.x[0] + (plotX / plotW) * xSpan,
-      w: ranges.y[1] - (plotY / plotH) * ySpan,
+      t,
+      w,
       plotW,
-      plotH
+      plotH,
+      xOffset: axes.xOffset,
+      yOffset: axes.yOffset
     };
   }
 
@@ -1363,9 +2072,10 @@ class DonaPsychroPanel extends HTMLElement {
     this.rooms
       .filter(room => Number.isFinite(room.t) && Number.isFinite(room.w) && (!room.outdoor || this.outdoorVisible(room)))
       .forEach(room => {
-        const ranges = this._lastRanges;
-        const px = PLOT_MARGIN.l + (room.t - ranges.x[0]) / (ranges.x[1] - ranges.x[0]) * coords.plotW;
-        const py = PLOT_MARGIN.t + (ranges.y[1] - room.w) / (ranges.y[1] - ranges.y[0]) * coords.plotH;
+        const point = this.dataToChartPixel(room.t, room.w);
+        if (!point) return;
+        const px = point.x;
+        const py = point.y;
         const dist = Math.hypot(coords.px - px, coords.py - py);
         if (!best || dist < best.dist) best = { room, dist, px, py };
       });
@@ -1377,7 +2087,7 @@ class DonaPsychroPanel extends HTMLElement {
     if (!m) return null;
     const point = { t: coords.t, w: coords.w };
     const zones = [
-      ["Zone de confort adaptatif", m.C, `Base exterieure: ${m.comfort?.source || "patio"}<br>Centre: ${m.model.centerT.toFixed(1)} °C / ${m.model.centerW.toFixed(2)} g/kg`],
+      ["Zone de confort adaptatif", m.C, `Reference: ${m.comfort?.source || "patio"}<br>${m.comfort?.method || ""}<br>Centre: ${m.model.centerT.toFixed(1)} °C / ${m.model.centerW.toFixed(2)} g/kg`],
       ["Ventilation naturelle", m.VN, "Domaine indicatif: ouvrir si l'air exterieur rapproche la piece du centre."],
       ["Ventilation nocturne", m.V, "Domaine indicatif: purge thermique courte si l'exterieur est favorable."],
       ["Inertie thermique", m.M, "Domaine indicatif: proteger les apports et utiliser la masse thermique."],
@@ -1392,15 +2102,20 @@ class DonaPsychroPanel extends HTMLElement {
   }
 
   dataToChartPixel(t, w) {
-    const chart = this.$("chart");
+    const axes = this.plotAxes();
     const ranges = this._lastRanges;
-    if (!chart || !ranges?.x || !ranges?.y) return null;
-    const rect = chart.getBoundingClientRect();
-    const plotW = Math.max(1, rect.width - PLOT_MARGIN.l - PLOT_MARGIN.r);
-    const plotH = Math.max(1, rect.height - PLOT_MARGIN.t - PLOT_MARGIN.b);
+    if (!axes || !ranges?.x || !ranges?.y) return null;
+    const plotW = axes.plotW;
+    const plotH = axes.plotH;
+    const x = typeof axes.xaxis.l2p === "function"
+      ? axes.xaxis.l2p(t)
+      : (t - ranges.x[0]) / (ranges.x[1] - ranges.x[0]) * plotW;
+    const y = typeof axes.yaxis.l2p === "function"
+      ? axes.yaxis.l2p(w)
+      : (ranges.y[1] - w) / (ranges.y[1] - ranges.y[0]) * plotH;
     return {
-      x: PLOT_MARGIN.l + (t - ranges.x[0]) / (ranges.x[1] - ranges.x[0]) * plotW,
-      y: PLOT_MARGIN.t + (ranges.y[1] - w) / (ranges.y[1] - ranges.y[0]) * plotH
+      x: axes.xOffset + x,
+      y: axes.yOffset + y
     };
   }
 
@@ -1422,39 +2137,6 @@ class DonaPsychroPanel extends HTMLElement {
     const layer = this.$("chart-hit-layer");
     if (!layer) return;
     layer.innerHTML = "";
-    const addMarker = (point, className, title, html) => {
-      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
-      const marker = document.createElement("div");
-      marker.className = `hit-marker ${className || ""}`;
-      marker.style.left = `${point.x}px`;
-      marker.style.top = `${point.y}px`;
-      marker.addEventListener("mouseenter", () => this.markerTooltip(marker, title, html));
-      marker.addEventListener("mousemove", () => this.markerTooltip(marker, title, html));
-      marker.addEventListener("mouseleave", () => this.hideChartTooltip());
-      layer.appendChild(marker);
-    };
-    this.rooms
-      .filter(room => Number.isFinite(room.t) && Number.isFinite(room.w) && (!room.outdoor || this.outdoorVisible(room)))
-      .forEach(room => {
-        addMarker(
-          this.dataToChartPixel(room.t, room.w),
-          "room",
-          room.name,
-          `Derniere mesure: ${room.updatedLabel || "inconnue"}<br><span>${room.t.toFixed(1)} °C · ${room.w.toFixed(2)} g/kg · HR ${room.rhValue.toFixed(0)} %</span>`
-        );
-      });
-    if (!this.state.zones || !this._lastTooltipModel) return;
-    const m = this._lastTooltipModel;
-    [
-      ["Zone de confort adaptatif", m.C, `Base exterieure: ${m.comfort?.source || "patio"}<br><span>Centre ${m.model.centerT.toFixed(1)} °C · ${m.model.centerW.toFixed(2)} g/kg</span>`],
-      ["Ventilation naturelle", m.VN, "<span>Domaine indicatif de ventilation naturelle.</span>"],
-      ["Ventilation nocturne", m.V, "<span>Domaine indicatif de purge thermique nocturne.</span>"],
-      ["Inertie thermique", m.M, "<span>Domaine indicatif lie a la masse thermique.</span>"],
-      ["Rafraichissement evaporatif", m.EC, "<span>Domaine indicatif a valider selon l'humidite.</span>"]
-    ].forEach(([title, poly, html]) => {
-      const center = polygonCentroid(poly);
-      if (center) addMarker(this.dataToChartPixel(center.t, center.w), "zone", title, html);
-    });
   }
 
   updateChartTooltip(event) {
@@ -1529,30 +2211,51 @@ class DonaPsychroPanel extends HTMLElement {
     return [low, high];
   }
 
+  renderLegend() {
+    const legend = this.$("chart-legend");
+    if (!legend) return;
+    legend.innerHTML = "";
+  }
+
   renderRooms(model) {
     const list = this.$("room-list");
     list.innerHTML = "";
     const comfortPoly = this.comfortPolygon(model);
-    this.rooms
+    const entries = this.rooms
       .filter(room => !room.outdoor && Number.isFinite(room.t) && Number.isFinite(room.rhValue))
       .map(room => ({ room, score: Math.round(this.score(room, model, comfortPoly)) }))
-      .sort((a, b) => b.score - a.score)
-      .forEach(({ room, score }) => {
-      const z = this.zone(room, model, comfortPoly);
-      const color = scoreColor(score);
-      const node = document.createElement("div");
-      node.className = `room ${room.id === this.state.selected ? "selected" : ""}`;
-      node.title = `${room.name} - ${z} - score ${score} - ${room.t.toFixed(1)} °C / ${room.rhValue.toFixed(0)} %`;
-      node.innerHTML = `<i class="swatch" style="color:${room.color};background:${room.color}"></i>
-        <div><b>${room.name}</b><span>${room.t.toFixed(1)} °C · ${room.rhValue.toFixed(0)} % · ${z}</span></div>
-        <div class="score" style="color:${color};background:${scoreBgColor(score, .13)};border-color:${scoreBgColor(score, .34)}">${score}</div>`;
-      node.addEventListener("click", () => {
-        this.state.selected = room.id;
-        this.plot();
+      .sort((a, b) => floorSortKey(a.room.floor) - floorSortKey(b.room.floor) || String(a.room.floor || "").localeCompare(String(b.room.floor || "")) || b.score - a.score);
+    const groups = new Map();
+    entries.forEach(entry => {
+      const floor = entry.room.floor || "Intérieur";
+      if (!groups.has(floor)) groups.set(floor, []);
+      groups.get(floor).push(entry);
+    });
+    [...groups.entries()].forEach(([floor, group]) => {
+      const groupNode = document.createElement("div");
+      groupNode.className = "floor-group";
+      const avg = group.reduce((sum, item) => sum + item.score, 0) / Math.max(1, group.length);
+      groupNode.innerHTML = `<div class="floor-title"><span>${floor}</span><span>${group.length} capteurs · score ${Math.round(avg)}</span></div>`;
+      group.forEach(({ room, score }) => {
+        const z = this.zone(room, model, comfortPoly);
+        const color = scoreColor(score);
+        const node = document.createElement("div");
+        node.className = `room ${room.id === this.state.selected ? "selected" : ""}`;
+        node.title = `${room.name} - ${z} - score ${score} - ${room.t.toFixed(1)} °C / ${room.rhValue.toFixed(0)} %`;
+        node.innerHTML = `<i class="swatch" style="color:${room.color};background:${room.color}"></i>
+          <div><b>${room.name}</b><span>${room.t.toFixed(1)} °C · ${room.rhValue.toFixed(0)} % · ${z}</span></div>
+          <div class="score" style="color:${color};background:${scoreBgColor(score, .13)};border-color:${scoreBgColor(score, .34)}">${score}</div>`;
+        node.addEventListener("click", () => {
+          this.state.selected = room.id;
+          this.plot();
+        });
+        groupNode.appendChild(node);
       });
-      list.appendChild(node);
+      list.appendChild(groupNode);
     });
     this.renderOutdoorRooms();
+    const total = this.rooms.filter(room => Number.isFinite(room.t) && Number.isFinite(room.rhValue)).length;
+    this.$("sensor-count").textContent = `${total} capteurs actifs`;
   }
 
   renderOutdoorRooms() {
@@ -1565,16 +2268,18 @@ class DonaPsychroPanel extends HTMLElement {
       .forEach(room => {
         const visible = this.outdoorVisible(room);
         const node = document.createElement("div");
-        node.className = `room ${visible ? "selected" : "outdoor-muted"}`;
+        node.className = `room ${room.id === this.state.selected ? "selected" : ""} ${visible ? "" : "outdoor-muted"}`;
         node.title = `${room.name} - ${visible ? "visible" : "masque"} - air exterieur - ${room.t.toFixed(1)} °C / ${room.rhValue.toFixed(0)} %`;
         node.innerHTML = `<i class="swatch" style="color:${room.color};background:${room.color}"></i>
           <div><b>${room.name}</b><span>${room.t.toFixed(1)} °C · ${room.rhValue.toFixed(0)} % · air exterieur</span></div>
           <div class="score" style="color:#7dd3fc;background:rgba(125,211,252,.12);border-color:rgba(125,211,252,.32)">air</div>`;
         node.addEventListener("click", () => {
-          if (this.state.outdoorSelected.has(room.id)) {
+          if (this.state.outdoorSelected.has(room.id) && this.state.selected === room.id) {
             this.state.outdoorSelected.delete(room.id);
+            this.state.selected = this.rooms.find(item => !item.outdoor)?.id || "living";
           } else {
             this.state.outdoorSelected.add(room.id);
+            this.state.selected = room.id;
           }
           this.plot();
         });
@@ -1605,8 +2310,24 @@ class DonaPsychroPanel extends HTMLElement {
     this.$("global-score").textContent = `Score ${Math.round(avg)}`;
     this.renderFanModel();
     this.renderFanControl();
+    this.renderAirQuality();
     this.renderHitMarkers();
     window.setTimeout(() => this.renderHitMarkers(), 250);
+  }
+
+  renderAirQuality() {
+    const room = this.selectedRoom();
+    const panel = this.$("air-quality");
+    const aq = room.airQuality;
+    if (!panel || !aq) {
+      panel?.classList.remove("visible");
+      return;
+    }
+    panel.classList.add("visible");
+    this.$("aq-co2").textContent = this.entityText(aq.co2, 0, "ppm");
+    this.$("aq-voc").textContent = this.entityText(aq.voc, 0, "ppb");
+    this.$("aq-noise").textContent = this.entityText(aq.noise, 0, "dBA");
+    this.$("aq-light").textContent = this.entityText(aq.light, 0, "lx");
   }
 
   renderFanModel() {
@@ -1639,28 +2360,193 @@ class DonaPsychroPanel extends HTMLElement {
       control.classList.remove("visible");
       return;
     }
-    const actual = room.fanModel ? this.numericState(room.fanModel.signed) : null;
-    const command = this.numericState(room.fanCommand);
-    const signed = Math.max(-6, Math.min(6, actual ?? command ?? 0));
+    const state = this.fanCommandState(room);
     control.classList.add("visible");
+    control.classList.toggle("pending", state.pending && !state.stale);
+    control.classList.toggle("stale", state.stale);
     this.$("fan-control-name").textContent = `Ventilateur ${room.name}`;
-    this.$("fan-command").value = String(Math.round(signed));
-    this.updateFanDisplay(signed);
+    if (!this._fanEditing) this.$("fan-command").value = String(Math.round(state.display));
+    this.updateFanDisplay(this._fanEditing ? Number(this.$("fan-command").value) : state.display, {
+      actual: state.actual,
+      command: state.command,
+      pending: state.pending,
+      stale: state.stale,
+      sentAge: state.sentAge
+    });
   }
 
-  updateFanDisplay(value) {
-    const signed = Math.round(Math.max(-6, Math.min(6, Number(value))));
+  signedFanLabel(value) {
+    const signed = this.signedFanValue(value);
+    return signed === 0 ? "0 arrêt" : `${signed > 0 ? "+" : ""}${signed} ${signed > 0 ? "soufflage" : "aspiration"}`;
+  }
+
+  signedFanCompact(value) {
+    const signed = this.signedFanValue(value);
+    if (signed === 0) return "0";
+    return `${signed > 0 ? "+" : ""}${signed} ${signed > 0 ? "↓" : "↑"}`;
+  }
+
+  signedFanValue(value) {
+    const numeric = Number(value);
+    return Math.round(Math.max(-6, Math.min(6, Number.isFinite(numeric) ? numeric : 0)));
+  }
+
+  fanActualSigned(room) {
+    const actualEntity = room.fanModel?.actualSigned;
+    return actualEntity ? this.numericState(actualEntity) : null;
+  }
+
+  fanCommandState(room) {
+    const actual = this.fanActualSigned(room);
+    const command = this.numericState(room.fanCommand);
+    const now = Date.now();
+    const pending = this._fanPending.get(room.id);
+    const actualRounded = actual === null ? null : this.signedFanValue(actual);
+    if (pending && actualRounded !== null && actualRounded === pending.signed) {
+      pending.matchedAt = pending.matchedAt || now;
+      const confirmed = now - pending.matchedAt >= FAN_COMMAND_CONFIRM_MS;
+      if (confirmed) {
+        this._fanPending.delete(room.id);
+        return {
+          actual: actualRounded,
+          command,
+          display: actualRounded,
+          pending: null,
+          stale: false,
+          sentAge: now - (pending.sentAt || pending.requestedAt || now)
+        };
+      }
+    } else if (pending) {
+      pending.matchedAt = 0;
+    }
+    if (pending) {
+      const sentAge = now - (pending.sentAt || pending.requestedAt || now);
+      const stale = pending.sentAt && sentAge > 90000;
+      return {
+        actual: actualRounded,
+        command,
+        display: pending.signed,
+        pending,
+        stale,
+        sentAge
+      };
+    }
+    const fallback = actual ?? command ?? 0;
+    return {
+      actual: actualRounded,
+      command,
+      display: this.signedFanValue(fallback),
+      pending: null,
+      stale: false,
+      sentAge: 0
+    };
+  }
+
+  updateFanDisplay(value, detail = {}) {
+    const signed = this.signedFanValue(value);
     this.$("fan-command").value = String(signed);
-    this.$("fan-control-value").textContent =
-      signed === 0 ? "0 arret" : `${signed > 0 ? "+" : ""}${signed} ${signed > 0 ? "souffle vie" : "aspiration"}`;
+    this.$("fan-control-value").textContent = this.signedFanCompact(signed);
+    const status = this.$("fan-status-icon");
+    const sync = this.$("fan-sync-label");
+    const chip = this.$("fan-command-chip");
+    const actualCompact = detail.actual === null || detail.actual === undefined ? "--" : this.signedFanCompact(detail.actual);
+    let statusClass = "synced";
+    let statusText = "✓";
+    let statusTitle = `Retour confirme: ${this.signedFanLabel(signed)}`;
+    let syncText = "";
+    if (detail.pending) {
+      statusClass = detail.stale ? "stale" : "pending";
+      statusText = detail.stale ? "!" : "";
+      const actualLabel = detail.actual === null || detail.actual === undefined ? "retour reel indisponible" : `retour reel ${this.signedFanLabel(detail.actual)}`;
+      statusTitle = `${detail.stale ? "Commande non confirmee" : "Commande en cours"}: ${this.signedFanLabel(detail.pending.signed)}; ${actualLabel}`;
+      syncText = `${actualCompact === "--" ? "retour --" : `retour ${actualCompact}`}${detail.stale ? " · a verifier" : ""}`;
+    } else if (detail.actual !== undefined && detail.actual !== null) {
+      statusTitle = `Retour confirme: ${this.signedFanLabel(detail.actual)}`;
+      syncText = "";
+    } else if (detail.command !== undefined && detail.command !== null) {
+      statusClass = "stale";
+      statusText = "!";
+      statusTitle = `Retour reel indisponible; consigne HA: ${this.signedFanLabel(detail.command)}`;
+      syncText = `consigne ${this.signedFanCompact(detail.command)}`;
+    } else {
+      statusClass = "stale";
+      statusText = "!";
+      statusTitle = "Retour ventilateur indisponible";
+      syncText = "retour --";
+    }
+    if (status) {
+      status.className = `fan-status ${statusClass}`;
+      status.textContent = statusText;
+      status.title = statusTitle;
+      status.setAttribute("aria-label", statusTitle);
+    }
+    if (chip) chip.title = `${detail.preview ? "Position visee" : "Commande"}: ${this.signedFanLabel(signed)}. ${statusTitle}`;
+    if (sync) {
+      sync.textContent = syncText;
+      sync.parentElement.style.display = syncText ? "flex" : "none";
+    }
     this.updateInstrumentControls();
   }
 
   sendFanCommand(value) {
     const room = this.selectedRoom();
     if (!room.fanCommand || !this._hass) return;
-    const signed = Math.round(Math.max(-6, Math.min(6, Number(value))));
-    this.updateFanDisplay(signed);
+    const signed = this.signedFanValue(value);
+    const actual = this.fanActualSigned(room);
+    const actualSigned = actual === null ? null : this.signedFanValue(actual);
+    const command = this.numericState(room.fanCommand);
+    const existing = this._fanPending.get(room.id);
+    if (!existing && actualSigned === signed && this.signedFanValue(command) === signed) {
+      this.updateFanDisplay(signed, { actual: actualSigned, command });
+      return;
+    }
+    if (existing && this.signedFanValue(existing.signed) === signed) {
+      this.updateFanDisplay(signed, { pending: existing, actual: actualSigned, command });
+      return;
+    }
+    const pending = {
+      ...(existing || {}),
+      signed,
+      requestedAt: Date.now(),
+      matchedAt: 0,
+      source: "dona_panel",
+      dirty: Boolean(existing?.inFlight),
+      inFlight: Boolean(existing?.inFlight),
+      sentAt: existing?.sentAt || 0,
+      lastSent: existing?.lastSent ?? null
+    };
+    this._fanPending.set(room.id, pending);
+    this.updateFanDisplay(signed, { pending, actual: actualSigned, command });
+    this.scheduleFanCommandFlush(room.id, existing?.inFlight ? FAN_COMMAND_RESEND_GUARD_MS : FAN_COMMAND_DEBOUNCE_MS);
+  }
+
+  scheduleFanCommandFlush(roomId, delay = FAN_COMMAND_DEBOUNCE_MS) {
+    window.clearTimeout(this._fanSendTimers.get(roomId));
+    this._fanSendTimers.set(roomId, window.setTimeout(() => this.flushFanCommand(roomId), delay));
+  }
+
+  flushFanCommand(roomId) {
+    const room = this.rooms.find(item => item.id === roomId);
+    const pending = this._fanPending.get(roomId);
+    if (!room?.fanCommand || !this._hass || !pending) return;
+    if (pending.inFlight) {
+      pending.dirty = true;
+      return;
+    }
+    const signed = this.signedFanValue(pending.signed);
+    const now = Date.now();
+    pending.inFlight = true;
+    pending.dirty = false;
+    pending.sentAt = now;
+    pending.lastSent = signed;
+    pending.signed = signed;
+    pending.matchedAt = 0;
+    this._fanPending.set(roomId, pending);
+    this.updateFanDisplay(signed, {
+      pending,
+      actual: this.fanActualSigned(room),
+      command: this.numericState(room.fanCommand)
+    });
     const registerIntent = room.fanRoomKey
       ? this._hass.callService("script", "dona_register_fan_command_intent", {
           room: room.fanRoomKey,
@@ -1673,8 +2559,21 @@ class DonaPsychroPanel extends HTMLElement {
       entity_id: room.fanCommand,
       value: signed
     })).then(() => {
-      this.setNotice(`Commande ${room.name}: ${signed > 0 ? "+" : ""}${signed}`);
+      const latest = this._fanPending.get(roomId);
+      if (!latest) return;
+      latest.inFlight = false;
+      this._fanPending.set(roomId, latest);
+      this.setNotice(`Commande ${room.name}: ${this.signedFanCompact(signed)} envoyee.`);
+      if (latest.dirty || this.signedFanValue(latest.signed) !== signed) {
+        this.scheduleFanCommandFlush(roomId, FAN_COMMAND_RESEND_GUARD_MS);
+      }
+      this.renderFanControl();
     }).catch(error => {
+      const latest = this._fanPending.get(roomId);
+      if (latest) latest.inFlight = false;
+      this._fanPending.delete(roomId);
+      window.clearTimeout(this._fanSendTimers.get(roomId));
+      this.renderFanControl();
       this.setNotice(`Erreur commande ventilateur: ${error.message || error}`);
     });
   }
@@ -1683,9 +2582,73 @@ class DonaPsychroPanel extends HTMLElement {
     this.$("notice").textContent = message || "";
   }
 
+  showConfigModal() {
+    this.generateInfluxSnippet();
+    this.$("config-modal")?.classList.add("visible");
+    this.$("config-modal")?.setAttribute("aria-hidden", "false");
+  }
+
+  hideConfigModal() {
+    this.$("config-modal")?.classList.remove("visible");
+    this.$("config-modal")?.setAttribute("aria-hidden", "true");
+  }
+
+  generateInfluxSnippet() {
+    const mode = this.$("influx-mode")?.value || "local_panel";
+    const mqttUrl = this.$("influx-url")?.value || "wss://broker.example.com/mqtt";
+    const mqttTopic = this.$("mqtt-topic")?.value || "dona/site/+/state";
+    const historyApi = this.$("history-api-url")?.value || "https://api.example.com/history";
+    const historyWindow = this.$("history-api-window")?.value || "7d";
+    const sensors = this.rooms
+      .filter(room => Number.isFinite(room.t) || this._hass?.states?.[room.temp])
+      .map(room => `    ${room.id}:\n      label: ${room.name}\n      temperature: ${room.temp}\n      humidity: ${room.rh}`)
+      .join("\n");
+    const snippet = `# Dona data-source proposal - ${mode}
+# Browser contract: no long-lived secret in frontend code.
+# Live path: MQTT for current values. History path: authenticated backend API.
+sources:
+  live:
+    protocol: mqtt
+    url: ${mqttUrl}
+    topic: ${mqttTopic}
+    payload:
+      required: [space, temperature, humidity, ts]
+      optional: [pressure, co2, voc, noise, illuminance, actuator_command, actuator_actual]
+  history:
+    protocol: https
+    url: ${historyApi}
+    default_window: ${historyWindow}
+    query: "/history?space={space}&metrics=temperature,humidity&start={start}&end={end}&bucket=1h"
+  backend:
+    kind: python
+    secrets: server_side_only
+spaces:
+${sensors || "    living:\n      label: Living\n      temperature: sensor.climat_living_temperature\n      humidity: sensor.climat_living_humidite_relative"}
+
+# Optional archive behind the API:
+#   InfluxDB token, MQTT password and box API tokens stay in the backend.
+#   The API should return the same normalized fields whatever the source is.`;
+    const target = this.$("influx-snippet");
+    if (target) target.value = snippet;
+    return snippet;
+  }
+
+  copyInfluxSnippet() {
+    const text = this.$("influx-snippet")?.value || this.generateInfluxSnippet();
+    navigator.clipboard?.writeText(text)
+      .then(() => this.setNotice("Proposition InfluxDB copiee."))
+      .catch(() => this.setNotice("Copie impossible, selection manuelle disponible."));
+  }
+
   scheduleHistoryLoad(force) {
     if (!this._hass?.callWS) return;
-    const key = `${this.state.historyHours}:${CONFIG.rooms.map(room => `${room.temp}|${room.rh}`).join(",")}`;
+    if (this.state.historyHours <= 0) {
+      window.clearTimeout(this._historyTimer);
+      this.rooms.forEach(room => { room.history = []; });
+      this.setNotice("Traînées masquées.");
+      return;
+    }
+    const key = `${this.state.historyHours}:${this.rooms.map(room => `${room.temp}|${room.rh}`).join(",")}`;
     if (!force && key === this._historyKey && this.rooms.some(room => room.history.length)) return;
     this._historyKey = key;
     window.clearTimeout(this._historyTimer);
@@ -1695,7 +2658,7 @@ class DonaPsychroPanel extends HTMLElement {
   scheduleComfortHistoryLoad(force) {
     if (!this._hass?.callWS) return;
     const patio = this.patio();
-    const key = `${this.state.comfortBasisDays}:${patio.temp}|${patio.rh}`;
+    const key = `${COMFORT_BASIS_DAYS}:${COMFORT_TPMA_ALPHA}:${patio.temp}|${patio.rh}`;
     if (!force && key === this._comfortHistoryKey && this.comfortBasis) return;
     this._comfortHistoryKey = key;
     window.clearTimeout(this._comfortHistoryTimer);
@@ -1706,7 +2669,7 @@ class DonaPsychroPanel extends HTMLElement {
     if (!this._hass?.callWS) return;
     const end = new Date();
     const start = new Date(end.getTime() - this.state.historyHours * 3600 * 1000);
-    const entityIds = CONFIG.rooms.flatMap(room => [room.temp, room.rh]);
+    const entityIds = this.rooms.flatMap(room => [room.temp, room.rh]);
     try {
       this.setNotice("Chargement historique HA...");
       const response = await this._hass.callWS({
@@ -1731,11 +2694,15 @@ class DonaPsychroPanel extends HTMLElement {
     }
   }
 
+  // Load the outdoor reference used by the adaptive comfort model.
+  // Home Assistant may refuse or truncate a 7-day browser-side history request
+  // when Recorder retention/exclusions are not compatible; in that case the UI
+  // falls back to the instant outdoor point and explains it in the chip tooltip.
   async loadComfortHistory() {
     if (!this._hass?.callWS) return;
     const patio = this.patio();
     const end = new Date();
-    const start = new Date(end.getTime() - this.state.comfortBasisDays * 24 * 3600 * 1000);
+    const start = new Date(end.getTime() - COMFORT_BASIS_DAYS * 24 * 3600 * 1000);
     const entityIds = [patio.temp, patio.rh];
     try {
       const response = await this._hass.callWS({
@@ -1751,25 +2718,75 @@ class DonaPsychroPanel extends HTMLElement {
       const points = this.combineHistory(byEntity[patio.temp] || [], byEntity[patio.rh] || []);
       this.outdoorComfortHistory = points;
       if (points.length) {
-        const avgT = points.reduce((sum, point) => sum + point.t, 0) / points.length;
-        const avgRh = points.reduce((sum, point) => sum + point.rh, 0) / points.length;
-        this.comfortBasis = {
-          t: avgT,
-          rh: avgRh,
-          w: mixing(avgT, avgRh, this.state.pressure),
-          count: points.length,
-          source: `${this.state.comfortBasisDays} j glissants`
-        };
+        const basis = this.weightedOutdoorComfortBasis(points, end);
+        this.comfortBasis = basis.count > 0 ? {
+          t: basis.t,
+          rh: basis.rh,
+          w: mixing(basis.t, basis.rh, this.state.pressure),
+          count: basis.count,
+          dailyCount: basis.dailyCount,
+          source: `Tpma ${COMFORT_BASIS_DAYS} j ponderes`,
+          method: `Tpma Givoni/adaptatif: moyenne exterieure prevalente calculee sur ${COMFORT_BASIS_DAYS} jours glissants. Les mesures sont agregees par tranches de 24 h, puis ponderees exponentiellement avec alpha=${COMFORT_TPMA_ALPHA}; la tranche la plus recente pese davantage que la plus ancienne.`
+        } : null;
+        this.updateComfortBasisChip();
       } else {
         this.comfortBasis = null;
+        this.updateComfortBasisChip();
       }
       this.plot();
     } catch (error) {
       this.outdoorComfortHistory = [];
       this.comfortBasis = null;
+      this.updateComfortBasisChip();
       this.setNotice(`Base confort exterieure indisponible: ${error.message || error}`);
       this.plot();
     }
+  }
+
+  // Givoni/adaptive comfort basis used by the panel:
+  // 1. split the last 7 rolling days into 24 h buckets;
+  // 2. average outdoor dry-bulb temperature and RH inside each bucket;
+  // 3. apply an exponentially decreasing weight, so J-1 matters more than J-7.
+  //
+  // This is intentionally centralized; zones, scores and action labels all read
+  // from comfortPoint(), preventing parallel comfort centers from diverging.
+  weightedOutdoorComfortBasis(points, end = new Date()) {
+    const buckets = Array.from({ length: COMFORT_BASIS_DAYS }, () => ({ t: 0, rh: 0, count: 0 }));
+    const endMs = end.getTime();
+    points.forEach(point => {
+      const ts = point.ts instanceof Date ? point.ts.getTime() : Number(point.ts);
+      if (!Number.isFinite(ts) || !Number.isFinite(point.t) || !Number.isFinite(point.rh)) return;
+      const ageDays = (endMs - ts) / 86400000;
+      const bucket = Math.floor(ageDays);
+      if (bucket < 0 || bucket >= COMFORT_BASIS_DAYS) return;
+      buckets[bucket].t += point.t;
+      buckets[bucket].rh += point.rh;
+      buckets[bucket].count += 1;
+    });
+    let weightedT = 0;
+    let weightedRh = 0;
+    let weightSum = 0;
+    let count = 0;
+    let dailyCount = 0;
+    buckets.forEach((bucket, index) => {
+      if (!bucket.count) return;
+      const weight = Math.pow(COMFORT_TPMA_ALPHA, index);
+      weightedT += (bucket.t / bucket.count) * weight;
+      weightedRh += (bucket.rh / bucket.count) * weight;
+      weightSum += weight;
+      count += bucket.count;
+      dailyCount += 1;
+    });
+    if (!weightSum) {
+      const patio = this.patio();
+      return { t: patio.t, rh: patio.rhValue, count: 0, dailyCount: 0 };
+    }
+    return {
+      t: weightedT / weightSum,
+      rh: weightedRh / weightSum,
+      count,
+      dailyCount
+    };
   }
 
   normalizeHistory(response, entityIds) {
@@ -1825,7 +2842,7 @@ class DonaPsychroPanel extends HTMLElement {
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606072039";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130005";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }

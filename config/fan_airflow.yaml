@@ -45,7 +45,7 @@ aspiration_ceiling_model:
   formula: clamp(0.65 + 0.45 * ceiling_clearance_m / diameter_m, 0.65, 0.90)
   notes:
     - Living has about 0.30 m between fan and ceiling, so reverse flow is more constrained.
-    - Bureau Sacha has about 0.50 m between fan and ceiling, so reverse flow is less constrained.
+    - Bureau has about 0.50 m between fan and ceiling, so reverse flow is less constrained.
 
 blade_sets:
   create_wind_stylance_abs_s_112:
@@ -113,9 +113,9 @@ blade_sets:
         airflow_m3_min: 206
 
 rooms:
-  bureau_sacha:
-    label: Bureau Sacha
-    geometry_room: bureau_sacha
+  bureau:
+    label: Bureau
+    geometry_room: bureau
     geometry_zone: desk_zone
     blade_set: create_wind_stylance_abs_s_112
     natural_wood_size: S
@@ -136,9 +136,9 @@ rooms:
       - Roof is slightly sloped, so volume is an estimate based on height at fan center.
     occupant_air_speed_factor: 0.35
     aspiration_ceiling_mixing_factor: 0.85
-    command_helper_entity_id: input_number.consigne_vitesse_ventilateur_bureau_sacha_signee
-    signal_helper_entity_id: input_number.consigne_ventilateur_bureau_sacha_signal_signe
-    signed_state_sensor_entity_id: sensor.ventilateur_bureau_sacha_vitesse_signee
+    command_helper_entity_id: input_number.consigne_vitesse_ventilateur_bureau_signee
+    signal_helper_entity_id: input_number.consigne_ventilateur_bureau_signal_signe
+    signed_state_sensor_entity_id: sensor.ventilateur_bureau_vitesse_signee
     fan_entity_id: fan.ventilateur
     mapping_confidence: entity_id_inferred_from_existing_home_assistant_names
 

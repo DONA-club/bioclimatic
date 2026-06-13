@@ -13,29 +13,27 @@ PANEL_SECTION = """\
 
 # Dona Psychro custom panel
 panel_custom:
-  - name: dona-psychro-panel-v202606072039
+  - name: dona-psychro-panel-v202606130005
     sidebar_title: Dona Psychro
     sidebar_icon: mdi:chart-bell-curve-cumulative
     url_path: dona-psychro
-    module_url: /local/dona-psychro/dona-psychro-panel.js?v=202606072039
+    module_url: /local/dona-psychro/dona-psychro-panel.js?v=202606130005
     require_admin: false
     config:
       title: Dona Psychro
       history_hours: 12
-      comfort_basis_days: 7
 """
 
 PANEL_ITEM = """\
-  - name: dona-psychro-panel-v202606072039
+  - name: dona-psychro-panel-v202606130005
     sidebar_title: Dona Psychro
     sidebar_icon: mdi:chart-bell-curve-cumulative
     url_path: dona-psychro
-    module_url: /local/dona-psychro/dona-psychro-panel.js?v=202606072039
+    module_url: /local/dona-psychro/dona-psychro-panel.js?v=202606130005
     require_admin: false
     config:
       title: Dona Psychro
       history_hours: 12
-      comfort_basis_days: 7
 """
 
 PACKAGES_SECTION = """\

@@ -52,8 +52,8 @@ rooms:
         - sun_position
         - 3d_obstruction_model
 
-  bureau_sacha:
-    label: Bureau Sacha
+  bureau:
+    label: Bureau
     role: office
     floor_shape:
       type: rectangle_estimate
@@ -67,7 +67,7 @@ rooms:
       confidence: approximate
     estimated_volume_m3: 44.8
     fan_mount:
-      fan_key: bureau_sacha
+      fan_key: bureau
       fan_is_centered: true
       fan_height_m: 2.70
       clearance_above_fan_m: 0.50

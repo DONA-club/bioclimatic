@@ -16,8 +16,8 @@ input_number:
     mode: box
     icon: mdi:fan-chevron-up
 
-  dona_bureau_sacha_air_speed_transfer_factor:
-    name: Dona Bureau Sacha Air Speed Transfer Factor
+  dona_bureau_air_speed_transfer_factor:
+    name: Dona Bureau Air Speed Transfer Factor
     min: 0.05
     max: 0.80
     step: 0.01
@@ -32,8 +32,8 @@ input_number:
     mode: box
     icon: mdi:fan-chevron-down
 
-  dona_bureau_sacha_aspiration_ceiling_mixing_factor:
-    name: Dona Bureau Sacha Aspiration Ceiling Mixing Factor
+  dona_bureau_aspiration_ceiling_mixing_factor:
+    name: Dona Bureau Aspiration Ceiling Mixing Factor
     min: 0.40
     max: 1.00
     step: 0.01
@@ -48,8 +48,8 @@ input_number:
     mode: slider
     icon: mdi:fan-auto
 
-  dona_bureau_sacha_max_auto_signed_speed_day:
-    name: Dona Bureau Sacha Max Auto Signed Speed Day
+  dona_bureau_max_auto_signed_speed_day:
+    name: Dona Bureau Max Auto Signed Speed Day
     min: 0
     max: 6
     step: 1
@@ -64,8 +64,8 @@ input_number:
     mode: slider
     icon: mdi:weather-night
 
-  dona_bureau_sacha_max_auto_signed_speed_night:
-    name: Dona Bureau Sacha Max Auto Signed Speed Night
+  dona_bureau_max_auto_signed_speed_night:
+    name: Dona Bureau Max Auto Signed Speed Night
     min: 0
     max: 6
     step: 1
@@ -96,8 +96,8 @@ input_number:
     mode: box
     icon: mdi:target
 
-  dona_bureau_sacha_last_requested_signed_speed:
-    name: Dona Bureau Sacha Last Requested Signed Speed
+  dona_bureau_last_requested_signed_speed:
+    name: Dona Bureau Last Requested Signed Speed
     min: -6
     max: 6
     step: 1
@@ -112,8 +112,8 @@ input_number:
     mode: box
     icon: mdi:eye
 
-  dona_bureau_sacha_last_observed_signed_speed:
-    name: Dona Bureau Sacha Last Observed Signed Speed
+  dona_bureau_last_observed_signed_speed:
+    name: Dona Bureau Last Observed Signed Speed
     min: -6
     max: 6
     step: 1
@@ -133,8 +133,8 @@ input_select:
       - unknown
     icon: mdi:source-branch
 
-  dona_bureau_sacha_pending_command_source:
-    name: Dona Bureau Sacha Pending Command Source
+  dona_bureau_pending_command_source:
+    name: Dona Bureau Pending Command Source
     options:
       - none
       - dona_panel
@@ -159,8 +159,8 @@ input_select:
       - unknown
     icon: mdi:source-branch-check
 
-  dona_bureau_sacha_last_command_source:
-    name: Dona Bureau Sacha Last Command Source
+  dona_bureau_last_command_source:
+    name: Dona Bureau Last Command Source
     options:
       - none
       - dona_panel
@@ -183,8 +183,8 @@ input_select:
       - external_without_pending_command
     icon: mdi:vector-difference
 
-  dona_bureau_sacha_last_command_relation:
-    name: Dona Bureau Sacha Last Command Relation
+  dona_bureau_last_command_relation:
+    name: Dona Bureau Last Command Relation
     options:
       - none
       - follows_pending_command
@@ -200,8 +200,8 @@ input_datetime:
     has_time: true
     icon: mdi:clock-start
 
-  dona_bureau_sacha_pending_command_at:
-    name: Dona Bureau Sacha Pending Command At
+  dona_bureau_pending_command_at:
+    name: Dona Bureau Pending Command At
     has_date: true
     has_time: true
     icon: mdi:clock-start
@@ -212,8 +212,8 @@ input_datetime:
     has_time: true
     icon: mdi:clock-check-outline
 
-  dona_bureau_sacha_last_command_at:
-    name: Dona Bureau Sacha Last Command At
+  dona_bureau_last_command_at:
+    name: Dona Bureau Last Command At
     has_date: true
     has_time: true
     icon: mdi:clock-check-outline
@@ -226,8 +226,8 @@ input_text:
     mode: text
     icon: mdi:text-box-edit-outline
 
-  dona_bureau_sacha_pending_command_reason:
-    name: Dona Bureau Sacha Pending Command Reason
+  dona_bureau_pending_command_reason:
+    name: Dona Bureau Pending Command Reason
     min: 0
     max: 255
     mode: text
@@ -240,8 +240,8 @@ input_text:
     mode: text
     icon: mdi:note-text-outline
 
-  dona_bureau_sacha_last_command_note:
-    name: Dona Bureau Sacha Last Command Note
+  dona_bureau_last_command_note:
+    name: Dona Bureau Last Command Note
     min: 0
     max: 255
     mode: text
@@ -259,7 +259,7 @@ script:
           select:
             options:
               - living
-              - bureau_sacha
+              - bureau
       signed_speed:
         name: Signed speed
         required: true
@@ -294,19 +294,19 @@ script:
           requested_entity: >-
             {{ 'input_number.dona_living_last_requested_signed_speed'
                if room_key == 'living'
-               else 'input_number.dona_bureau_sacha_last_requested_signed_speed' }}
+               else 'input_number.dona_bureau_last_requested_signed_speed' }}
           pending_source_entity: >-
             {{ 'input_select.dona_living_pending_command_source'
                if room_key == 'living'
-               else 'input_select.dona_bureau_sacha_pending_command_source' }}
+               else 'input_select.dona_bureau_pending_command_source' }}
           pending_at_entity: >-
             {{ 'input_datetime.dona_living_pending_command_at'
                if room_key == 'living'
-               else 'input_datetime.dona_bureau_sacha_pending_command_at' }}
+               else 'input_datetime.dona_bureau_pending_command_at' }}
           pending_reason_entity: >-
             {{ 'input_text.dona_living_pending_command_reason'
                if room_key == 'living'
-               else 'input_text.dona_bureau_sacha_pending_command_reason' }}
+               else 'input_text.dona_bureau_pending_command_reason' }}
       - action: input_number.set_value
         target:
           entity_id: "{{ requested_entity }}"
@@ -343,8 +343,8 @@ template:
           clearance_above_fan_m: 0.30
           geometry_source: config/house_geometry.yaml
 
-      - name: Dona Bureau Sacha Room Volume
-        unique_id: dona_bureau_sacha_room_volume
+      - name: Dona Bureau Room Volume
+        unique_id: dona_bureau_room_volume
         unit_of_measurement: "m3"
         state_class: measurement
         icon: mdi:cube-outline
@@ -377,24 +377,24 @@ template:
           negative: aspirate_to_ceiling
           command_helper: input_number.consigne_vitesse_ventilateur_living_signee
 
-      - name: Dona Bureau Sacha Fan Signed Speed
-        unique_id: dona_bureau_sacha_fan_signed_speed
+      - name: Dona Bureau Fan Signed Speed
+        unique_id: dona_bureau_fan_signed_speed
         unit_of_measurement: "step"
         state_class: measurement
         icon: mdi:fan
         availability: >-
-          {{ has_value('sensor.ventilateur_bureau_sacha_vitesse_signee')
-             or has_value('input_number.consigne_vitesse_ventilateur_bureau_sacha_signee') }}
+          {{ has_value('sensor.ventilateur_bureau_vitesse_signee')
+             or has_value('input_number.consigne_vitesse_ventilateur_bureau_signee') }}
         state: >-
-          {% if has_value('sensor.ventilateur_bureau_sacha_vitesse_signee') %}
-            {{ states('sensor.ventilateur_bureau_sacha_vitesse_signee') | int(0) }}
+          {% if has_value('sensor.ventilateur_bureau_vitesse_signee') %}
+            {{ states('sensor.ventilateur_bureau_vitesse_signee') | int(0) }}
           {% else %}
-            {{ states('input_number.consigne_vitesse_ventilateur_bureau_sacha_signee') | int(0) }}
+            {{ states('input_number.consigne_vitesse_ventilateur_bureau_signee') | int(0) }}
           {% endif %}
         attributes:
           positive: blow_to_occupied_space
           negative: aspirate_to_ceiling
-          command_helper: input_number.consigne_vitesse_ventilateur_bureau_sacha_signee
+          command_helper: input_number.consigne_vitesse_ventilateur_bureau_signee
 
       - name: Dona Living Fan Nominal Airflow
         unique_id: dona_living_fan_nominal_airflow
@@ -407,14 +407,14 @@ template:
           {% set flows = {1: 87, 2: 110, 3: 143, 4: 166, 5: 182, 6: 206} %}
           {{ flows.get(speed, 0) }}
 
-      - name: Dona Bureau Sacha Fan Nominal Airflow
-        unique_id: dona_bureau_sacha_fan_nominal_airflow
+      - name: Dona Bureau Fan Nominal Airflow
+        unique_id: dona_bureau_fan_nominal_airflow
         unit_of_measurement: "m3/min"
         state_class: measurement
         icon: mdi:weather-windy
-        availability: "{{ has_value('sensor.dona_bureau_sacha_fan_signed_speed') }}"
+        availability: "{{ has_value('sensor.dona_bureau_fan_signed_speed') }}"
         state: >-
-          {% set speed = states('sensor.dona_bureau_sacha_fan_signed_speed') | int(0) | abs %}
+          {% set speed = states('sensor.dona_bureau_fan_signed_speed') | int(0) | abs %}
           {% set flows = {1: 82, 2: 100, 3: 128, 4: 140, 5: 165, 6: 180} %}
           {{ flows.get(speed, 0) }}
 
@@ -432,14 +432,14 @@ template:
           gross_disk_area_m2: 1.3685
           hub_diameter_m: 0.20
 
-      - name: Dona Bureau Sacha Fan Annulus Air Speed
-        unique_id: dona_bureau_sacha_fan_annulus_air_speed
+      - name: Dona Bureau Fan Annulus Air Speed
+        unique_id: dona_bureau_fan_annulus_air_speed
         unit_of_measurement: "m/s"
         state_class: measurement
         icon: mdi:windsock
-        availability: "{{ has_value('sensor.dona_bureau_sacha_fan_nominal_airflow') }}"
+        availability: "{{ has_value('sensor.dona_bureau_fan_nominal_airflow') }}"
         state: >-
-          {% set q = states('sensor.dona_bureau_sacha_fan_nominal_airflow') | float(0) %}
+          {% set q = states('sensor.dona_bureau_fan_nominal_airflow') | float(0) %}
           {{ (q / 60 / 0.9538) | round(2) }}
         attributes:
           effective_annulus_area_m2: 0.9538
@@ -464,22 +464,22 @@ template:
           transfer_factor_entity: input_number.dona_living_air_speed_transfer_factor
           mode: positive_speed_only
 
-      - name: Dona Bureau Sacha Estimated Occupied Air Speed
-        unique_id: dona_bureau_sacha_estimated_occupied_air_speed
+      - name: Dona Bureau Estimated Occupied Air Speed
+        unique_id: dona_bureau_estimated_occupied_air_speed
         unit_of_measurement: "m/s"
         state_class: measurement
         icon: mdi:desk
         availability: >-
-          {{ has_value('sensor.dona_bureau_sacha_fan_signed_speed')
-             and has_value('sensor.dona_bureau_sacha_fan_annulus_air_speed')
-             and has_value('input_number.dona_bureau_sacha_air_speed_transfer_factor') }}
+          {{ has_value('sensor.dona_bureau_fan_signed_speed')
+             and has_value('sensor.dona_bureau_fan_annulus_air_speed')
+             and has_value('input_number.dona_bureau_air_speed_transfer_factor') }}
         state: >-
-          {% set signed = states('sensor.dona_bureau_sacha_fan_signed_speed') | int(0) %}
-          {% set annulus = states('sensor.dona_bureau_sacha_fan_annulus_air_speed') | float(0) %}
-          {% set factor = states('input_number.dona_bureau_sacha_air_speed_transfer_factor') | float(0.35) %}
+          {% set signed = states('sensor.dona_bureau_fan_signed_speed') | int(0) %}
+          {% set annulus = states('sensor.dona_bureau_fan_annulus_air_speed') | float(0) %}
+          {% set factor = states('input_number.dona_bureau_air_speed_transfer_factor') | float(0.35) %}
           {{ (annulus * factor if signed > 0 else 0) | round(2) }}
         attributes:
-          transfer_factor_entity: input_number.dona_bureau_sacha_air_speed_transfer_factor
+          transfer_factor_entity: input_number.dona_bureau_air_speed_transfer_factor
           mode: positive_speed_only
 
       - name: Dona Living Aspiration Mixing Flow
@@ -500,22 +500,22 @@ template:
           mixing_factor_entity: input_number.dona_living_aspiration_ceiling_mixing_factor
           mode: negative_speed_only
 
-      - name: Dona Bureau Sacha Aspiration Mixing Flow
-        unique_id: dona_bureau_sacha_aspiration_mixing_flow
+      - name: Dona Bureau Aspiration Mixing Flow
+        unique_id: dona_bureau_aspiration_mixing_flow
         unit_of_measurement: "m3/min"
         state_class: measurement
         icon: mdi:fan-chevron-down
         availability: >-
-          {{ has_value('sensor.dona_bureau_sacha_fan_signed_speed')
-             and has_value('sensor.dona_bureau_sacha_fan_nominal_airflow')
-             and has_value('input_number.dona_bureau_sacha_aspiration_ceiling_mixing_factor') }}
+          {{ has_value('sensor.dona_bureau_fan_signed_speed')
+             and has_value('sensor.dona_bureau_fan_nominal_airflow')
+             and has_value('input_number.dona_bureau_aspiration_ceiling_mixing_factor') }}
         state: >-
-          {% set signed = states('sensor.dona_bureau_sacha_fan_signed_speed') | int(0) %}
-          {% set q = states('sensor.dona_bureau_sacha_fan_nominal_airflow') | float(0) %}
-          {% set factor = states('input_number.dona_bureau_sacha_aspiration_ceiling_mixing_factor') | float(0.85) %}
+          {% set signed = states('sensor.dona_bureau_fan_signed_speed') | int(0) %}
+          {% set q = states('sensor.dona_bureau_fan_nominal_airflow') | float(0) %}
+          {% set factor = states('input_number.dona_bureau_aspiration_ceiling_mixing_factor') | float(0.85) %}
           {{ (q * factor if signed < 0 else 0) | round(0) }}
         attributes:
-          mixing_factor_entity: input_number.dona_bureau_sacha_aspiration_ceiling_mixing_factor
+          mixing_factor_entity: input_number.dona_bureau_aspiration_ceiling_mixing_factor
           mode: negative_speed_only
 
       - name: Dona Living Blow Recirculation Equivalent
@@ -533,17 +533,17 @@ template:
         attributes:
           room_volume_m3: 53.2
 
-      - name: Dona Bureau Sacha Blow Recirculation Equivalent
-        unique_id: dona_bureau_sacha_blow_recirculation_equivalent
+      - name: Dona Bureau Blow Recirculation Equivalent
+        unique_id: dona_bureau_blow_recirculation_equivalent
         unit_of_measurement: "vol/h"
         state_class: measurement
         icon: mdi:rotate-3d-variant
         availability: >-
-          {{ has_value('sensor.dona_bureau_sacha_fan_signed_speed')
-             and has_value('sensor.dona_bureau_sacha_fan_nominal_airflow') }}
+          {{ has_value('sensor.dona_bureau_fan_signed_speed')
+             and has_value('sensor.dona_bureau_fan_nominal_airflow') }}
         state: >-
-          {% set signed = states('sensor.dona_bureau_sacha_fan_signed_speed') | int(0) %}
-          {% set q = states('sensor.dona_bureau_sacha_fan_nominal_airflow') | float(0) %}
+          {% set signed = states('sensor.dona_bureau_fan_signed_speed') | int(0) %}
+          {% set q = states('sensor.dona_bureau_fan_nominal_airflow') | float(0) %}
           {{ (q * 60 / 44.8 if signed > 0 else 0) | round(0) }}
         attributes:
           room_volume_m3: 44.8
@@ -560,14 +560,14 @@ template:
         attributes:
           room_volume_m3: 53.2
 
-      - name: Dona Bureau Sacha Aspiration Recirculation Equivalent
-        unique_id: dona_bureau_sacha_aspiration_recirculation_equivalent
+      - name: Dona Bureau Aspiration Recirculation Equivalent
+        unique_id: dona_bureau_aspiration_recirculation_equivalent
         unit_of_measurement: "vol/h"
         state_class: measurement
         icon: mdi:rotate-3d
-        availability: "{{ has_value('sensor.dona_bureau_sacha_aspiration_mixing_flow') }}"
+        availability: "{{ has_value('sensor.dona_bureau_aspiration_mixing_flow') }}"
         state: >-
-          {% set q = states('sensor.dona_bureau_sacha_aspiration_mixing_flow') | float(0) %}
+          {% set q = states('sensor.dona_bureau_aspiration_mixing_flow') | float(0) %}
           {{ (q * 60 / 44.8) | round(0) }}
         attributes:
           room_volume_m3: 44.8
@@ -582,14 +582,14 @@ template:
           {% set ts = as_datetime(states('input_datetime.dona_living_last_command_at')) %}
           {{ (now() - ts).total_seconds() | round(0) if ts else 0 }}
 
-      - name: Dona Bureau Sacha Last Command Age
-        unique_id: dona_bureau_sacha_last_command_age
+      - name: Dona Bureau Last Command Age
+        unique_id: dona_bureau_last_command_age
         unit_of_measurement: "s"
         state_class: measurement
         icon: mdi:timer-outline
-        availability: "{{ has_value('input_datetime.dona_bureau_sacha_last_command_at') }}"
+        availability: "{{ has_value('input_datetime.dona_bureau_last_command_at') }}"
         state: >-
-          {% set ts = as_datetime(states('input_datetime.dona_bureau_sacha_last_command_at')) %}
+          {% set ts = as_datetime(states('input_datetime.dona_bureau_last_command_at')) %}
           {{ (now() - ts).total_seconds() | round(0) if ts else 0 }}
 
       - name: Dona Living Command Deviation
@@ -604,17 +604,17 @@ template:
           {{ (states('sensor.dona_living_fan_signed_speed') | int(0)
               - states('input_number.dona_living_last_requested_signed_speed') | int(0)) | abs }}
 
-      - name: Dona Bureau Sacha Command Deviation
-        unique_id: dona_bureau_sacha_command_deviation
+      - name: Dona Bureau Command Deviation
+        unique_id: dona_bureau_command_deviation
         unit_of_measurement: "step"
         state_class: measurement
         icon: mdi:delta
         availability: >-
-          {{ has_value('sensor.dona_bureau_sacha_fan_signed_speed')
-             and has_value('input_number.dona_bureau_sacha_last_requested_signed_speed') }}
+          {{ has_value('sensor.dona_bureau_fan_signed_speed')
+             and has_value('input_number.dona_bureau_last_requested_signed_speed') }}
         state: >-
-          {{ (states('sensor.dona_bureau_sacha_fan_signed_speed') | int(0)
-              - states('input_number.dona_bureau_sacha_last_requested_signed_speed') | int(0)) | abs }}
+          {{ (states('sensor.dona_bureau_fan_signed_speed') | int(0)
+              - states('input_number.dona_bureau_last_requested_signed_speed') | int(0)) | abs }}
 
       - name: Dona Living Command Trace Summary
         unique_id: dona_living_command_trace_summary
@@ -629,16 +629,16 @@ template:
           user_authority: "{{ states('input_number.dona_control_user_authority') }}"
           automation_aggressiveness: "{{ states('input_number.dona_control_automation_aggressiveness') }}"
 
-      - name: Dona Bureau Sacha Command Trace Summary
-        unique_id: dona_bureau_sacha_command_trace_summary
+      - name: Dona Bureau Command Trace Summary
+        unique_id: dona_bureau_command_trace_summary
         icon: mdi:timeline-text-outline
-        state: "{{ states('input_select.dona_bureau_sacha_last_command_source') }}"
+        state: "{{ states('input_select.dona_bureau_last_command_source') }}"
         attributes:
-          relation: "{{ states('input_select.dona_bureau_sacha_last_command_relation') }}"
-          observed_signed_speed: "{{ states('input_number.dona_bureau_sacha_last_observed_signed_speed') }}"
-          requested_signed_speed: "{{ states('input_number.dona_bureau_sacha_last_requested_signed_speed') }}"
-          deviation_steps: "{{ states('sensor.dona_bureau_sacha_command_deviation') }}"
-          note: "{{ states('input_text.dona_bureau_sacha_last_command_note') }}"
+          relation: "{{ states('input_select.dona_bureau_last_command_relation') }}"
+          observed_signed_speed: "{{ states('input_number.dona_bureau_last_observed_signed_speed') }}"
+          requested_signed_speed: "{{ states('input_number.dona_bureau_last_requested_signed_speed') }}"
+          deviation_steps: "{{ states('sensor.dona_bureau_command_deviation') }}"
+          note: "{{ states('input_text.dona_bureau_last_command_note') }}"
           user_authority: "{{ states('input_number.dona_control_user_authority') }}"
           automation_aggressiveness: "{{ states('input_number.dona_control_automation_aggressiveness') }}"
 
@@ -726,12 +726,12 @@ automation:
         data:
           option: none
 
-  - id: dona_trace_bureau_sacha_fan_command_source
-    alias: Dona Trace Bureau Sacha Fan Command Source
+  - id: dona_trace_bureau_fan_command_source
+    alias: Dona Trace Bureau Fan Command Source
     mode: queued
     triggers:
       - trigger: state
-        entity_id: sensor.dona_bureau_sacha_fan_signed_speed
+        entity_id: sensor.dona_bureau_fan_signed_speed
     conditions:
       - condition: template
         value_template: "{{ trigger.from_state is not none and trigger.to_state is not none }}"
@@ -740,9 +740,9 @@ automation:
     actions:
       - variables:
           observed: "{{ trigger.to_state.state | int(0) }}"
-          requested: "{{ states('input_number.dona_bureau_sacha_last_requested_signed_speed') | int(0) }}"
-          pending_source: "{{ states('input_select.dona_bureau_sacha_pending_command_source') }}"
-          pending_at_raw: "{{ states('input_datetime.dona_bureau_sacha_pending_command_at') }}"
+          requested: "{{ states('input_number.dona_bureau_last_requested_signed_speed') | int(0) }}"
+          pending_source: "{{ states('input_select.dona_bureau_pending_command_source') }}"
+          pending_at_raw: "{{ states('input_datetime.dona_bureau_pending_command_at') }}"
           pending_ts: "{{ as_datetime(pending_at_raw) if pending_at_raw not in ['unknown', 'unavailable', 'none'] else none }}"
           age_s: "{{ (now() - pending_ts).total_seconds() if pending_ts else 999999 }}"
           close_window_s: "{{ 15 + (states('input_number.dona_control_user_authority') | float(0.70) * 45) }}"
@@ -780,31 +780,31 @@ automation:
             context_parent={{ trigger.to_state.context.parent_id | default('none', true) }}
       - action: input_number.set_value
         target:
-          entity_id: input_number.dona_bureau_sacha_last_observed_signed_speed
+          entity_id: input_number.dona_bureau_last_observed_signed_speed
         data:
           value: "{{ observed }}"
       - action: input_select.select_option
         target:
-          entity_id: input_select.dona_bureau_sacha_last_command_source
+          entity_id: input_select.dona_bureau_last_command_source
         data:
           option: "{{ source | trim }}"
       - action: input_select.select_option
         target:
-          entity_id: input_select.dona_bureau_sacha_last_command_relation
+          entity_id: input_select.dona_bureau_last_command_relation
         data:
           option: "{{ relation | trim }}"
       - action: input_datetime.set_datetime
         target:
-          entity_id: input_datetime.dona_bureau_sacha_last_command_at
+          entity_id: input_datetime.dona_bureau_last_command_at
         data:
           datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
       - action: input_text.set_value
         target:
-          entity_id: input_text.dona_bureau_sacha_last_command_note
+          entity_id: input_text.dona_bureau_last_command_note
         data:
           value: "{{ note[:255] }}"
       - action: input_select.select_option
         target:
-          entity_id: input_select.dona_bureau_sacha_pending_command_source
+          entity_id: input_select.dona_bureau_pending_command_source
         data:
           option: none

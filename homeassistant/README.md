@@ -29,7 +29,7 @@ Note cache frontend : Home Assistant sert les fichiers `/local/` avec un cache l
 
 Le package expose les coefficients editables, les volumes de piece et les capteurs calcules de vitesse/debit/brassage.
 
-La zone de confort adaptatif du panel est calculee par defaut sur une base exterieure glissante de 7 jours (`comfort_basis_days: 7`). Le curseur `Base confort exterieure` permet de tester 1 a 10 jours directement dans l'interface ; si l'historique HA n'est pas encore disponible, le panel se rabat temporairement sur le patio instantane.
+La zone de confort adaptatif du panel est calculee sur une base exterieure glissante de 7 jours. Le panel demande l'historique HA temperature/humidite du capteur exterieur et applique une ponderation exponentielle (`alpha = 0.8`) : les dernieres 24 h pesent plus que le septieme jour. Si l'historique HA n'est pas disponible, le panel se rabat temporairement sur la mesure exterieure instantanee et l'indique dans le tooltip de la section exterieure.
 
 ## Entites HA utilisees
 
@@ -37,7 +37,7 @@ La zone de confort adaptatif du panel est calculee par defaut sur une base exter
 - Pieces : capteurs `sensor.climat_*_temperature` et `sensor.climat_*_humidite_relative`
 - Ventilateurs :
   - `input_number.consigne_vitesse_ventilateur_living_signee`
-  - `input_number.consigne_vitesse_ventilateur_bureau_sacha_signee`
+  - `input_number.consigne_vitesse_ventilateur_bureau_signee`
 
 Les commandes ventilateurs passent par `input_number.set_value` avec une valeur signee de `-6` a `+6`.
 
@@ -74,7 +74,7 @@ Avant de modifier une consigne ventilateur, le panel appelle `script.dona_regist
 - la source (`dona_panel`) ;
 - une raison courte.
 
-Les automations `Dona Trace Living/Bureau Sacha Fan Command Source` observent ensuite la vitesse signee reelle.
+Les automations `Dona Trace Living/Bureau Fan Command Source` observent ensuite la vitesse signee reelle.
 
 Elles classent le changement comme :
 

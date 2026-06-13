@@ -2,7 +2,7 @@
 
 This note maps the two ceiling fans used by Dona:
 
-- Bureau Sacha: Create Wind Stylance Natural Wood S, diameter 1.12 m.
+- Bureau: Create Wind Stylance Natural Wood S, diameter 1.12 m.
 - Living: Create Wind Stylance Natural Wood M, diameter 1.32 m.
 
 The startup airflow dataset is borrowed from the Create Wind Stylance ABS S/M table. The S RPM row is completed with Create Wind Calm ABS multi-size data because some Wind Stylance pages display a truncated S RPM row. The working assumption is that the Natural Wood units share the same motor family, control logic, and blade concept closely enough for comfort-control estimates.
@@ -33,7 +33,7 @@ aspiration_equivalent_room_recirculations_per_h = aspiration_effective_mixing_m3
 
 Current initial factors:
 
-- Bureau Sacha: occupant factor `0.35`, aspiration ceiling mixing factor `0.85`, ceiling clearance `0.50 m`.
+- Bureau: occupant factor `0.35`, aspiration ceiling mixing factor `0.85`, ceiling clearance `0.50 m`.
 - Living: occupant factor `0.28`, aspiration ceiling mixing factor `0.75`, ceiling clearance `0.30 m`.
 
 The occupant factors are calibration values, not manufacturer data. They represent the fraction of annulus velocity likely felt at the normal occupied zone.
@@ -42,10 +42,10 @@ The occupant factors are calibration values, not manufacturer data. They represe
 
 | Room | Floor area m2 | Fan height m | Ceiling height estimate m | Volume estimate m3 | Notes |
 |---|---:|---:|---:|---:|---|
-| Bureau Sacha | 14.0 | 2.70 | 3.20 at fan center | 44.8 | About 2.50 m by 5.60 m; slightly sloped roof. |
+| Bureau | 14.0 | 2.70 | 3.20 at fan center | 44.8 | About 2.50 m by 5.60 m; slightly sloped roof. |
 | Living | 19.0 | 2.50 | 2.80 | 53.2 | Fan centered in the room. |
 
-## Bureau Sacha
+## Bureau
 
 Blade set: S, diameter 1.12 m.
 

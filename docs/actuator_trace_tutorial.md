@@ -208,7 +208,7 @@ For fans today:
 
 ```text
 sensor.dona_living_fan_signed_speed
-sensor.dona_bureau_sacha_fan_signed_speed
+sensor.dona_bureau_fan_signed_speed
 ```
 
 For shutters tomorrow:
