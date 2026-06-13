@@ -65,32 +65,32 @@ const CONFIG = {
       }
     },
     {
-      id: "bureau",
-      areaId: "bureau",
-      name: "Bureau",
+      id: "bureau_sacha",
+      areaId: "bureau_sacha",
+      name: "Bureau (Sacha)",
       floor: "2",
-      temp: "sensor.climat_bureau_temperature",
-      rh: "sensor.climat_bureau_humidite_relative",
+      temp: "sensor.climat_bureau_sacha_temperature",
+      rh: "sensor.climat_bureau_sacha_humidite_relative",
       color: "#fb7185",
-      fanCommand: "input_number.consigne_vitesse_ventilateur_bureau_signee",
-      fanRoomKey: "bureau",
+      fanCommand: "input_number.consigne_vitesse_ventilateur_bureau_sacha_signee",
+      fanRoomKey: "bureau_sacha",
       fanModel: {
-        actualSigned: "sensor.ventilateur_bureau_vitesse_signee",
-        signed: "sensor.dona_bureau_fan_signed_speed",
-        volume: "sensor.dona_bureau_room_volume",
-        nominalAirflow: "sensor.dona_bureau_fan_nominal_airflow",
-        annulusAirSpeed: "sensor.dona_bureau_fan_annulus_air_speed",
-        occupiedAirSpeed: "sensor.dona_bureau_estimated_occupied_air_speed",
-        aspirationMixing: "sensor.dona_bureau_aspiration_mixing_flow",
-        blowRecirculation: "sensor.dona_bureau_blow_recirculation_equivalent",
-        aspirationRecirculation: "sensor.dona_bureau_aspiration_recirculation_equivalent",
-        transferFactor: "input_number.dona_bureau_air_speed_transfer_factor",
-        aspirationFactor: "input_number.dona_bureau_aspiration_ceiling_mixing_factor",
-        commandSource: "input_select.dona_bureau_last_command_source",
-        commandRelation: "input_select.dona_bureau_last_command_relation"
+        actualSigned: "sensor.ventilateur_bureau_sacha_vitesse_signee",
+        signed: "sensor.dona_bureau_sacha_fan_signed_speed",
+        volume: "sensor.dona_bureau_sacha_room_volume",
+        nominalAirflow: "sensor.dona_bureau_sacha_fan_nominal_airflow",
+        annulusAirSpeed: "sensor.dona_bureau_sacha_fan_annulus_air_speed",
+        occupiedAirSpeed: "sensor.dona_bureau_sacha_estimated_occupied_air_speed",
+        aspirationMixing: "sensor.dona_bureau_sacha_aspiration_mixing_flow",
+        blowRecirculation: "sensor.dona_bureau_sacha_blow_recirculation_equivalent",
+        aspirationRecirculation: "sensor.dona_bureau_sacha_aspiration_recirculation_equivalent",
+        transferFactor: "input_number.dona_bureau_sacha_air_speed_transfer_factor",
+        aspirationFactor: "input_number.dona_bureau_sacha_aspiration_ceiling_mixing_factor",
+        commandSource: "input_select.dona_bureau_sacha_last_command_source",
+        commandRelation: "input_select.dona_bureau_sacha_last_command_relation"
       }
     },
-    { id: "chambre_2", areaId: "chambre_2", name: "Chambre 2", floor: "2", temp: "sensor.climat_chambre_2_temperature", rh: "sensor.climat_chambre_2_humidite_relative", color: "#f472b6" }
+    { id: "chambre_juliana", areaId: "chambre_juliana", name: "Chambre Juliana", floor: "2", temp: "sensor.climat_chambre_juliana_temperature", rh: "sensor.climat_chambre_juliana_humidite_relative", color: "#f472b6" }
   ]
 };
 
@@ -2844,7 +2844,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130006";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130007";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }
