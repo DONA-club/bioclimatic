@@ -1,4 +1,4 @@
-# Dona Bioclimatic
+# DONA Bioclimatic
 
 Cockpit psychrometrique et moteur bioclimatique portable pour suivre le confort d'une habitation ou d'un systeme technique, recommander des actions et tracer les commandes d'actionneurs.
 
