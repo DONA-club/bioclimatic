@@ -639,6 +639,8 @@ const css = `
     .chart-wrap { min-width: 0; }
     .chart-control-strip { grid-template-columns: 1fr 1fr; }
     .tool-groups { grid-column: 1 / -1; display: grid; justify-content: flex-start; grid-template-columns: 1fr 1fr; }
+    .control-cluster { flex-wrap: wrap; row-gap: 4px; }
+    .tool-group { align-items: flex-start; padding-top: 5px; padding-bottom: 5px; }
   }
   @media (max-width: 720px) {
     :host { overflow-x: hidden; }
