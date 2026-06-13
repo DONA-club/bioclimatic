@@ -1591,7 +1591,7 @@ class DonaPsychroPanel extends HTMLElement {
       y: anchors.map(point => point.w),
       type: "scatter",
       mode: "markers",
-      marker: { size: 18, color, opacity: .01, line: { width: 0 } },
+      marker: { size: 18, color, opacity: 0, line: { width: 0 } },
       name,
       hovertemplate: `<b>${name}</b><br>${text}<extra></extra>`,
       showlegend: false
@@ -1707,27 +1707,24 @@ class DonaPsychroPanel extends HTMLElement {
 
   // Soft, blurred-looking disc around the comfort center, marking the
   // "resilience" zone (COMFORT_RESILIENCE_FACTOR): a margin inside ring 4
-  // where comfort is robust to short drifts. Drawn as nested translucent
-  // fills (no stroke) to read as a glow rather than a sharp boundary.
+  // where comfort is robust to short drifts. Drawn as a single translucent
+  // fill (no stroke) to read as a soft halo rather than a sharp boundary.
   resilienceDiscTraces(poly, model) {
     const center = { t: model.centerT, w: model.centerW };
     const disc = scalePolygon(poly, center, COMFORT_RESILIENCE_FACTOR);
-    return [1, .65, .35].map((mult, index) => {
-      const scaled = scalePolygon(disc, center, mult);
-      const closed = [...scaled, scaled[0]];
-      return {
-        x: closed.map(p => p[0]),
-        y: closed.map(p => p[1]),
-        type: "scatter",
-        mode: "lines",
-        fill: "toself",
-        fillcolor: `rgba(167,243,208,${[.07, .09, .12][index]})`,
-        line: { color: "rgba(167,243,208,0)", width: 0 },
-        name: "Zone de resilience (confort 4/4)",
-        hoverinfo: "skip",
-        showlegend: false
-      };
-    });
+    const closed = [...disc, disc[0]];
+    return [{
+      x: closed.map(p => p[0]),
+      y: closed.map(p => p[1]),
+      type: "scatter",
+      mode: "lines",
+      fill: "toself",
+      fillcolor: "rgba(167,243,208,.10)",
+      line: { color: "rgba(167,243,208,0)", width: 0 },
+      name: "Zone de resilience (confort 4/4)",
+      hoverinfo: "skip",
+      showlegend: false
+    }];
   }
 
   actionVectorTrace(room, target, title) {
@@ -1913,7 +1910,7 @@ class DonaPsychroPanel extends HTMLElement {
     const { C, V, VN, M, EC, model } = this.givoniPolygons(comfort.t, P);
     const ranges = this.rangesFor(this.state.rangeMode, model);
     this._lastRanges = ranges;
-    const chartWrap = this.$("chart-wrap");
+    const chartWrap = this.shadowRoot.querySelector(".chart-wrap");
     const compactChart = (chartWrap?.clientWidth || 0) < 720 || (chartWrap?.clientHeight || 0) < 520;
     this._compactChart = compactChart;
     const plotMargin = compactChart ? { l: 12, r: 34, t: 8, b: 38 } : { ...PLOT_MARGIN };
@@ -1990,11 +1987,22 @@ class DonaPsychroPanel extends HTMLElement {
 
     this._lastTooltipModel = { model, C, V, VN, M, EC, comfort };
 
+    const shapes = [];
+    const selected = this.selectedRoom();
+    if (selected && Number.isFinite(selected.t) && Number.isFinite(selected.w)) {
+      const crosshairLine = { color: rgba(selected.color, .4), width: .75, dash: "dot" };
+      shapes.push(
+        { type: "line", xref: "x", yref: "paper", x0: selected.t, x1: selected.t, y0: 0, y1: 1, line: crosshairLine, layer: "above" },
+        { type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: selected.w, y1: selected.w, line: crosshairLine, layer: "above" }
+      );
+    }
+
     window.Plotly.react(this.$("chart"), traces, {
       paper_bgcolor: "rgba(0,0,0,0)",
       plot_bgcolor: "rgba(0,0,0,0)",
       dragmode: this.state.rangeMode === "manual" ? "zoom" : "pan",
       margin: plotMargin,
+      shapes,
       xaxis: {
         range: ranges.x, dtick: compactChart ? 2 : 1, nticks: compactChart ? 7 : undefined, tickangle: 0, zeroline: false,
         gridcolor: "rgba(226,232,240,.10)", linecolor: "rgba(226,232,240,.35)",
@@ -2913,7 +2921,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130008";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130009";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }
