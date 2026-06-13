@@ -452,6 +452,14 @@ const css = `
   #chart .drag,
   #chart .cursor-crosshair { cursor: crosshair !important; }
   .chart-hit-layer { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
+  .hover-guide { position: absolute; opacity: 0; transition: opacity .08s ease; }
+  .chart-hit-layer.guides-visible .hover-guide { opacity: 1; }
+  .hover-guide-x {
+    width: 0; border-left: 1px dashed rgba(203,213,225,.5);
+  }
+  .hover-guide-y {
+    height: 0; border-top: 1px dashed rgba(203,213,225,.5);
+  }
   .hit-marker { display: none; }
   .chart-legend {
     position: absolute; left: 14px; bottom: 38px; z-index: 7;
@@ -746,7 +754,7 @@ const template = `
     <aside class="glass">
       <header>
         <h1>Dona Psychro</h1>
-        <p>Cockpit psychrometrique temps reel: confort, trajectoires, cadrage et actions climatiques par piece.</p>
+        <p>Cockpit psychrométrique temps réel : confort, trajectoires, cadrage et actions climatiques par pièce.</p>
         <button class="status" type="button" data-config-open title="Configurer les sources live"><i class="dot"></i><span class="live-label">Source live</span></button>
       </header>
       <div class="pane-scroll">
@@ -784,7 +792,7 @@ const template = `
         <div class="topbar-row">
           <div class="stage-title">
             <h1>Dona Psychro</h1>
-            <p>Cockpit psychrometrique temps reel: confort, trajectoires, cadrage et actions climatiques par piece.</p>
+            <p>Cockpit psychrométrique temps réel : confort, trajectoires, cadrage et actions climatiques par pièce.</p>
           </div>
           <span class="pressure-pill" title="Pression atmosphérique mesurée"><span class="context-symbol">◉</span><strong id="label-pressure">-- hPa</strong></span>
           <span class="badge" id="clock">--:--:--</span>
@@ -847,7 +855,7 @@ const template = `
     <aside class="right glass">
       <header>
         <h1 id="selected-title">Living</h1>
-        <p id="selected-subtitle">Point courant, derive nocturne et action recommandee.</p>
+        <p id="selected-subtitle">Point courant, dérive nocturne et action recommandée.</p>
       </header>
       <div class="pane-scroll">
         <div class="metric-grid">
@@ -874,7 +882,7 @@ const template = `
         <div class="fan-model" id="fan-model">
           <h2>Modele air</h2>
           <div class="fan-model-grid">
-            <div class="fan-model-item"><span>Volume piece</span><strong id="fm-volume">--</strong></div>
+            <div class="fan-model-item"><span>Volume pièce</span><strong id="fm-volume">--</strong></div>
             <div class="fan-model-item"><span>Debit nominal</span><strong id="fm-airflow">--</strong></div>
             <div class="fan-model-item"><span>Vitesse anneau</span><strong id="fm-annulus">--</strong></div>
             <div class="fan-model-item"><span>Air ressenti</span><strong id="fm-occupied">--</strong></div>
@@ -900,7 +908,7 @@ const template = `
             <input id="fan-command" type="range" min="-6" max="6" step="1" value="0">
             <div class="range-hints"><span>Aspiration</span><span>⏻</span><span>Soufflage</span></div>
           </div>
-          <div class="fan-sync" id="fan-sync"><strong id="fan-sync-label">retour confirme</strong></div>
+          <div class="fan-sync" id="fan-sync"><strong id="fan-sync-label">retour confirmé</strong></div>
         </div>
         <div class="notice" id="notice"></div>
       </div>
@@ -967,6 +975,10 @@ const pSat = T => 6.112 * Math.exp((17.67 * T) / (T + 243.5));
 const mixing = (T, rh, P = P0) => {
   const pv = pSat(T) * Math.max(0, Math.min(100, rh)) / 100;
   return 621.98 * pv / Math.max(P - pv, .01);
+};
+const rhFromMixing = (T, W, P = P0) => {
+  const pv = W * P / (621.98 + Math.max(W, 0));
+  return Math.max(0, Math.min(100, pv / pSat(T) * 100));
 };
 const dewPoint = (T, rh) => {
   const a = 17.67, b = 243.5;
@@ -1177,7 +1189,7 @@ class DonaPsychroPanel extends HTMLElement {
       this.applyRoomRegistryMetadata();
       this.plot();
     } catch (error) {
-      this.setNotice(`Registre zones/etages HA indisponible: ${error.message || error}`);
+      this.setNotice(`Registre zones/étages HA indisponible : ${error.message || error}`);
     }
   }
 
@@ -1430,7 +1442,7 @@ class DonaPsychroPanel extends HTMLElement {
     const isWeighted = basis === this.comfortBasis;
     chip.textContent = isWeighted ? `☼ 7 j · ${basis.t.toFixed(1)} °C` : `☼ instant. · ${basis.t.toFixed(1)} °C`;
     chip.title = isWeighted
-      ? `${basis.method} Donnees utilisees: ${basis.dailyCount || 0} tranches journalieres, ${basis.count || 0} mesures. Cette reference unique de temperature exterieure prevalente deplace la zone de confort et sert aux scores et actions.`
+      ? `${basis.method} Données utilisées : ${basis.dailyCount || 0} tranches journalières, ${basis.count || 0} mesures. Cette référence unique de température extérieure prévalente déplace la zone de confort et sert aux scores et actions.`
       : `${basis.method} Cette valeur est temporaire jusqu'au chargement de l'historique extérieur.`;
   }
 
@@ -1473,14 +1485,14 @@ class DonaPsychroPanel extends HTMLElement {
     const dT = room.t - model.centerT;
     const dW = room.w - model.centerW;
     const parts = [`Score ${score}/100.`];
-    parts.push(`Ecart temperature vs centre confort: ${dT >= 0 ? "+" : ""}${dT.toFixed(1)} °C (poids x1).`);
-    parts.push(`Ecart humidite vs centre confort: ${dW >= 0 ? "+" : ""}${dW.toFixed(2)} g/kg (poids x3).`);
+    parts.push(`Écart température vs centre confort : ${dT >= 0 ? "+" : ""}${dT.toFixed(1)} °C (poids x1).`);
+    parts.push(`Écart humidité vs centre confort : ${dW >= 0 ? "+" : ""}${dW.toFixed(2)} g/kg (poids x3).`);
     if (!polygonContains(poly, room)) {
-      parts.push("Hors de la zone de confort Givoni: score plafonne.");
+      parts.push("Hors de la zone de confort Givoni : score plafonné.");
     } else {
       const ring = this.comfortRingInfo(room, model, poly);
       if (ring) {
-        parts.push(`Anneau de confort ISO ${ring.ring}/4${ring.resilient ? " + zone de resilience (proche du centre)" : ""}.`);
+        parts.push(`Anneau de confort ISO ${ring.ring}/4${ring.resilient ? " + zone de résilience (proche du centre)" : ""}.`);
       }
     }
     return parts.join(sep);
@@ -1505,18 +1517,18 @@ class DonaPsychroPanel extends HTMLElement {
     if (z !== "confort") return z;
     const ring = this.comfortRingInfo(room, model, comfortPoly);
     if (!ring) return z;
-    return `confort ${ring.ring}/4${ring.resilient ? " · resilience" : ""}`;
+    return `confort ${ring.ring}/4${ring.resilient ? " · résilience" : ""}`;
   }
 
   actionFor(room, patio, model) {
     const z = this.zone(room, model);
     const cooler = patio.t + .7 < room.t;
     const drier = patio.w + .35 < room.w;
-    if (room.outdoor) return ["Reference air neuf", "Patio: point de comparaison pour purge thermique et hygrique."];
-    if ((z === "humide" || drier) && drier) return ["Purge hygrique ciblee", "Ouvrir le flux expose le plus sur, extraction douce, suivre la trajectoire vers le patio."];
-    if ((z === "chaud" || cooler) && cooler) return ["Free cooling", "Ventilation traversante courte, proteger les facades exposees au soleil."];
-    if (z === "froid") return ["Conserver chaleur", "Limiter ouverture, favoriser apports solaires ou chauffage doux surveille."];
-    if (z === "confort" && this.score(room, model, this.comfortPolygon(model)) < 82) return ["Recentrer confort", "Brassage doux, verifier CO2/COV, garder une petite derive vers le centre."];
+    if (room.outdoor) return ["Référence air neuf", "Patio : point de comparaison pour purge thermique et hygrique."];
+    if ((z === "humide" || drier) && drier) return ["Purge hygrique ciblée", "Ouvrir le flux exposé le plus sûr, extraction douce, suivre la trajectoire vers le patio."];
+    if ((z === "chaud" || cooler) && cooler) return ["Free cooling", "Ventilation traversante courte, protéger les façades exposées au soleil."];
+    if (z === "froid") return ["Conserver chaleur", "Limiter ouverture, favoriser apports solaires ou chauffage doux surveillé."];
+    if (z === "confort" && this.score(room, model, this.comfortPolygon(model)) < 82) return ["Recentrer confort", "Brassage doux, vérifier CO2/COV, garder une petite dérive vers le centre."];
     return ["Maintenir", "Maison dans la zone de confort, surveillance simple."];
   }
 
@@ -1579,23 +1591,34 @@ class DonaPsychroPanel extends HTMLElement {
     return `M ${first[0]} ${first[1]} ${rest.map(p => `L ${p[0]} ${p[1]}`).join(" ")} Z`;
   }
 
-  zoneHoverTrace(poly, name, color, text) {
-    const center = polygonCentroid(poly) || { t: poly[0]?.[0] ?? 0, w: poly[0]?.[1] ?? 0 };
-    const anchors = [
-      center,
-      ...scalePolygon(poly, center, .28).map(([t, w]) => ({ t, w })),
-      ...scalePolygon(poly, center, .62).filter((_, index) => index % 3 === 0).map(([t, w]) => ({ t, w }))
-    ];
-    return {
-      x: anchors.map(point => point.t),
-      y: anchors.map(point => point.w),
-      type: "scatter",
-      mode: "markers",
-      marker: { size: 18, color, opacity: 0, line: { width: 0 } },
-      name,
-      hovertemplate: `<b>${name}</b><br>${text}<extra></extra>`,
-      showlegend: false
-    };
+  // Trajectory of the Givoni comfort-zone center over the selected trail
+  // window (historyHours): shows how the adaptive comfort target drifted as the
+  // outdoor reference moved. For each past outdoor (patio) sample within the
+  // window, the comfort polygon center is recomputed and the centers are joined
+  // by a dotted line — the "dérive de la zone de confort" trace, scoped to the
+  // selected trail period rather than the full 7-day comfort basis.
+  comfortTrailTraces(patioHistory, pressure) {
+    if (!Array.isArray(patioHistory) || patioHistory.length < 2) return [];
+    const hours = this.state.historyHours || 0;
+    if (hours <= 0) return [];
+    const cutoff = Date.now() - hours * 3600 * 1000;
+    const recent = patioHistory.filter(point => {
+      const ts = point.ts instanceof Date ? point.ts.getTime() : new Date(point.ts).getTime();
+      return Number.isFinite(ts) && ts >= cutoff;
+    });
+    if (recent.length < 2) return [];
+    const centers = this.compressTrail(recent.map(point => {
+      const center = polygonCentroid(this.comfortPolygon(this.comfortModel(point.t, pressure)));
+      return center ? {
+        t: center.t,
+        w: center.w,
+        rh: point.rh,
+        ts: point.ts,
+        hour: point.hour,
+        count: point.count || 1
+      } : null;
+    }).filter(Boolean));
+    return this.trailSegmentTraces(centers, "#a7f3d0", "Dérive de la zone de confort", false, "dot");
   }
 
   // The 3 ISO comfort rings inside the comfort polygon (COMFORT_RING_FACTORS),
@@ -1698,7 +1721,7 @@ class DonaPsychroPanel extends HTMLElement {
           dash
         },
         name,
-        hovertemplate: `<b>${name}</b><br>Mesure: %{customdata[0]}<br>T: %{x:.1f} °C<br>HA: %{y:.2f} g/kg<br>HR: %{customdata[1]:.0f} %<br>Mesures agregees: %{customdata[2]}<extra></extra>`,
+        hovertemplate: `<b>${name}</b><br>Mesure : %{customdata[0]}<br>T : %{x:.1f} °C<br>HA : %{y:.2f} g/kg<br>HR : %{customdata[1]:.0f} %<br>Mesures agrégées : %{customdata[2]}<extra></extra>`,
         showlegend: false
       });
     }
@@ -1721,7 +1744,7 @@ class DonaPsychroPanel extends HTMLElement {
       fill: "toself",
       fillcolor: "rgba(167,243,208,.10)",
       line: { color: "rgba(167,243,208,0)", width: 0 },
-      name: "Zone de resilience (confort 4/4)",
+      name: "Zone de résilience (confort 4/4)",
       hoverinfo: "skip",
       showlegend: false
     }];
@@ -1922,13 +1945,10 @@ class DonaPsychroPanel extends HTMLElement {
       traces.push(this.polyTrace(V, "Ventilation nocturne", "rgba(14,116,144,.055)", "rgba(125,211,252,.34)"));
       traces.push(this.polyTrace(VN, "Ventilation naturelle", "rgba(37,99,235,.055)", "rgba(96,165,250,.34)"));
       traces.push(this.polyTrace(M, "Inertie thermique", "rgba(146,64,14,.05)", "rgba(245,158,11,.30)"));
-      traces.push(this.polyTrace(EC, "Rafraichissement evaporatif", "rgba(88,28,135,.052)", "rgba(167,139,250,.32)"));
+      traces.push(this.polyTrace(EC, "Rafraîchissement évaporatif", "rgba(88,28,135,.052)", "rgba(167,139,250,.32)"));
       traces.push(this.polyTrace(C, "Zone de confort adaptatif", "rgba(20,83,45,.30)", "rgba(34,197,94,.70)"));
       traces.push(...this.comfortContourTraces(C, model));
       traces.push(...this.resilienceDiscTraces(C, model));
-      traces.push(this.zoneHoverTrace(C, "Zone de confort adaptatif", "#34d399", `Reference: ${comfort.source || "patio"}<br>${comfort.method || ""}<br>Centre: ${model.centerT.toFixed(1)} °C / ${model.centerW.toFixed(2)} g/kg`));
-      traces.push(this.zoneHoverTrace(VN, "Ventilation naturelle", "#60a5fa", "Domaine bioclimatique indicatif"));
-      traces.push(this.zoneHoverTrace(V, "Ventilation nocturne", "#7dd3fc", "Domaine bioclimatique indicatif"));
     }
 
     for (let rh = 10; rh <= 100; rh += 10) {
@@ -1944,6 +1964,7 @@ class DonaPsychroPanel extends HTMLElement {
       });
     }
     traces.push(...this.humidityLabelTraces(P, ranges));
+    if (this.state.trails) traces.push(...this.comfortTrailTraces(this.outdoorComfortHistory, P));
     if (this.state.floorLinks) traces.push(...this.floorLinkTraces());
 
     this.rooms.forEach(room => {
@@ -1953,7 +1974,7 @@ class DonaPsychroPanel extends HTMLElement {
         traces.push(...this.trailSegmentTraces(
           trail,
           room.color,
-          `${room.name} - trainee`,
+          `${room.name} — traînée`,
           room.id === this.state.selected
         ));
       }
@@ -1970,8 +1991,8 @@ class DonaPsychroPanel extends HTMLElement {
         name: room.name,
         showlegend: false,
         hovertemplate: room.outdoor
-          ? `<b>${room.name}</b><br>Derniere mesure: ${room.updatedLabel || "inconnue"}<br>T: %{x:.1f} °C<br>HA: %{y:.2f} g/kg<br>HR: ${room.rhValue.toFixed(0)} %<br>Zone: ${this.zone(room, model, C)}<extra></extra>`
-          : `<b>${room.name}</b><br>Derniere mesure: ${room.updatedLabel || "inconnue"}<br>T: %{x:.1f} °C<br>HA: %{y:.2f} g/kg<br>HR: ${room.rhValue.toFixed(0)} %<br>Zone: ${this.zoneLabel(room, model, C)}<br>${this.scoreExplanation(room, model, C, Math.round(this.score(room, model, C)), "<br>")}<extra></extra>`
+          ? `<b>${room.name}</b><br>Dernière mesure : ${room.updatedLabel || "inconnue"}<br>T : %{x:.1f} °C<br>HA : %{y:.2f} g/kg<br>HR : ${room.rhValue.toFixed(0)} %<br>Zone : ${this.zone(room, model, C)}<extra></extra>`
+          : `<b>${room.name}</b><br>Dernière mesure : ${room.updatedLabel || "inconnue"}<br>T : %{x:.1f} °C<br>HA : %{y:.2f} g/kg<br>HR : ${room.rhValue.toFixed(0)} %<br>Zone : ${this.zoneLabel(room, model, C)}<br>${this.scoreExplanation(room, model, C, Math.round(this.score(room, model, C)), "<br>")}<extra></extra>`
       });
     });
 
@@ -2165,11 +2186,11 @@ class DonaPsychroPanel extends HTMLElement {
     if (!m) return null;
     const point = { t: coords.t, w: coords.w };
     const zones = [
-      ["Zone de confort adaptatif", m.C, `Reference: ${m.comfort?.source || "patio"}<br>${m.comfort?.method || ""}<br>Centre: ${m.model.centerT.toFixed(1)} °C / ${m.model.centerW.toFixed(2)} g/kg`],
-      ["Ventilation naturelle", m.VN, "Domaine indicatif: ouvrir si l'air exterieur rapproche la piece du centre."],
-      ["Ventilation nocturne", m.V, "Domaine indicatif: purge thermique courte si l'exterieur est favorable."],
-      ["Inertie thermique", m.M, "Domaine indicatif: proteger les apports et utiliser la masse thermique."],
-      ["Rafraichissement evaporatif", m.EC, "Domaine indicatif: strategie hygrique a valider selon l'humidite reelle."]
+      ["Zone de confort adaptatif", m.C, `Référence : ${m.comfort?.source || "patio"}<br>${m.comfort?.method || ""}<br>Centre : ${m.model.centerT.toFixed(1)} °C / ${m.model.centerW.toFixed(2)} g/kg`],
+      ["Ventilation naturelle", m.VN, "Domaine indicatif : ouvrir si l'air extérieur rapproche la pièce du centre."],
+      ["Ventilation nocturne", m.V, "Domaine indicatif : purge thermique courte si l'extérieur est favorable."],
+      ["Inertie thermique", m.M, "Domaine indicatif : protéger les apports et utiliser la masse thermique."],
+      ["Rafraîchissement évaporatif", m.EC, "Domaine indicatif : stratégie hygrique à valider selon l'humidité réelle."]
     ];
     const zone = zones.find(([, poly]) => polygonContains(poly, point));
     if (!zone) return null;
@@ -2224,20 +2245,20 @@ class DonaPsychroPanel extends HTMLElement {
       this.hideChartTooltip();
       return;
     }
+    // Dotted crosshair following the cursor, pointing at both axes — gives a
+    // read of the pointed temperature / absolute humidity without hiding the
+    // view behind a large tooltip.
+    this.updateHoverCrosshair(coords);
     const nearest = this.nearestTooltipRoom(coords);
-    let content = null;
+    let content;
     if (nearest) {
       const { room } = nearest;
       content = {
         title: room.name,
-        html: `Derniere mesure: ${room.updatedLabel || "inconnue"}<br><span>${room.t.toFixed(1)} °C · ${room.w.toFixed(2)} g/kg · HR ${room.rhValue.toFixed(0)} %</span>`
+        html: `Dernière mesure : ${room.updatedLabel || "inconnue"}<br><span>${room.t.toFixed(1)} °C · ${room.w.toFixed(2)} g/kg · HR ${room.rhValue.toFixed(0)} %</span>`
       };
-    } else if (this.state.zones) {
-      content = this.zoneTooltip(coords);
-    }
-    if (!content) {
-      this.hideChartTooltip();
-      return;
+    } else {
+      content = (this.state.zones && this.zoneTooltip(coords)) || this.pointerReadout(coords);
     }
     const wrap = this.shadowRoot.querySelector(".chart-wrap");
     const wrapRect = wrap.getBoundingClientRect();
@@ -2249,8 +2270,38 @@ class DonaPsychroPanel extends HTMLElement {
     tooltip.classList.add("visible");
   }
 
+  // Minimal always-available readout for any point of the diagram: the dry-bulb
+  // temperature and absolute humidity under the cursor, plus the relative
+  // humidity that pair implies at the current pressure.
+  pointerReadout(coords) {
+    const t = coords.t;
+    const w = Math.max(0, coords.w);
+    const rh = rhFromMixing(t, w, this.state.pressure);
+    return {
+      title: "Point visé",
+      html: `<span>${t.toFixed(1)} °C · ${w.toFixed(2)} g/kg · HR ${rh.toFixed(0)} %</span>`
+    };
+  }
+
+  updateHoverCrosshair(coords) {
+    const layer = this.$("chart-hit-layer");
+    if (!layer) return;
+    let v = layer.querySelector(".hover-guide-x");
+    let h = layer.querySelector(".hover-guide-y");
+    if (!v) { v = document.createElement("div"); v.className = "hover-guide hover-guide-x"; layer.appendChild(v); }
+    if (!h) { h = document.createElement("div"); h.className = "hover-guide hover-guide-y"; layer.appendChild(h); }
+    v.style.left = `${coords.px}px`;
+    v.style.top = `${coords.yOffset}px`;
+    v.style.height = `${coords.plotH}px`;
+    h.style.top = `${coords.py}px`;
+    h.style.left = `${coords.xOffset}px`;
+    h.style.width = `${coords.plotW}px`;
+    layer.classList.add("guides-visible");
+  }
+
   hideChartTooltip() {
     this.$("chart-tooltip")?.classList.remove("visible");
+    this.$("chart-hit-layer")?.classList.remove("guides-visible");
   }
 
   clampPlotRanges() {
@@ -2348,9 +2399,9 @@ class DonaPsychroPanel extends HTMLElement {
         const visible = this.outdoorVisible(room);
         const node = document.createElement("div");
         node.className = `room ${room.id === this.state.selected ? "selected" : ""} ${visible ? "" : "outdoor-muted"}`;
-        node.title = `${room.name} - ${visible ? "visible" : "masque"} - air exterieur - ${room.t.toFixed(1)} °C / ${room.rhValue.toFixed(0)} %`;
+        node.title = `${room.name} — ${visible ? "visible" : "masqué"} — air extérieur — ${room.t.toFixed(1)} °C / ${room.rhValue.toFixed(0)} %`;
         node.innerHTML = `<i class="swatch" style="color:${room.color};background:${room.color}"></i>
-          <div><b>${room.name}</b><span>${room.t.toFixed(1)} °C · ${room.rhValue.toFixed(0)} % · air exterieur</span></div>
+          <div><b>${room.name}</b><span>${room.t.toFixed(1)} °C · ${room.rhValue.toFixed(0)} % · air extérieur</span></div>
           <div class="score" style="color:#7dd3fc;background:rgba(125,211,252,.12);border-color:rgba(125,211,252,.32)">air</div>`;
         node.addEventListener("click", () => {
           if (this.state.outdoorSelected.has(room.id) && this.state.selected === room.id) {
@@ -2374,12 +2425,12 @@ class DonaPsychroPanel extends HTMLElement {
     const selectedScore = Math.round(this.score(room, model, comfortPoly));
     this.$("selected-title").textContent = room.name;
     this.$("selected-subtitle").textContent = room.outdoor
-      ? "reference air exterieur"
+      ? "référence air extérieur"
       : `${this.zoneLabel(room, model, comfortPoly)} · score ${selectedScore}`;
     this.$("m-temp").textContent = `${room.t.toFixed(1)} °C`;
     this.$("m-rh").textContent = `${room.rhValue.toFixed(0)} %`;
     this.$("m-ha").textContent = `${room.w.toFixed(2)} g/kg`;
-    this.$("m-h").textContent = `${enthalpy(room.t, room.w).toFixed(1)}`;
+    this.$("m-h").textContent = `${enthalpy(room.t, room.w).toFixed(1)} kJ/kg`;
     this.$("m-dew").textContent = `${dewPoint(room.t, room.rhValue).toFixed(1)} °C`;
     this.$("m-wet").textContent = `${wetBulb(room.t, room.rhValue, this.state.pressure).toFixed(1)} °C`;
     this.$("action-title").textContent = title;
@@ -2531,21 +2582,21 @@ class DonaPsychroPanel extends HTMLElement {
     const actualCompact = detail.actual === null || detail.actual === undefined ? "--" : this.signedFanCompact(detail.actual);
     let statusClass = "synced";
     let statusText = "✓";
-    let statusTitle = `Retour confirme: ${this.signedFanLabel(signed)}`;
+    let statusTitle = `Retour confirmé : ${this.signedFanLabel(signed)}`;
     let syncText = "";
     if (detail.pending) {
       statusClass = detail.stale ? "stale" : "pending";
       statusText = detail.stale ? "!" : "";
-      const actualLabel = detail.actual === null || detail.actual === undefined ? "retour reel indisponible" : `retour reel ${this.signedFanLabel(detail.actual)}`;
-      statusTitle = `${detail.stale ? "Commande non confirmee" : "Commande en cours"}: ${this.signedFanLabel(detail.pending.signed)}; ${actualLabel}`;
-      syncText = `${actualCompact === "--" ? "retour --" : `retour ${actualCompact}`}${detail.stale ? " · a verifier" : ""}`;
+      const actualLabel = detail.actual === null || detail.actual === undefined ? "retour réel indisponible" : `retour réel ${this.signedFanLabel(detail.actual)}`;
+      statusTitle = `${detail.stale ? "Commande non confirmée" : "Commande en cours"} : ${this.signedFanLabel(detail.pending.signed)} ; ${actualLabel}`;
+      syncText = `${actualCompact === "--" ? "retour --" : `retour ${actualCompact}`}${detail.stale ? " · à vérifier" : ""}`;
     } else if (detail.actual !== undefined && detail.actual !== null) {
-      statusTitle = `Retour confirme: ${this.signedFanLabel(detail.actual)}`;
+      statusTitle = `Retour confirmé : ${this.signedFanLabel(detail.actual)}`;
       syncText = "";
     } else if (detail.command !== undefined && detail.command !== null) {
       statusClass = "stale";
       statusText = "!";
-      statusTitle = `Retour reel indisponible; consigne HA: ${this.signedFanLabel(detail.command)}`;
+      statusTitle = `Retour réel indisponible ; consigne HA : ${this.signedFanLabel(detail.command)}`;
       syncText = `consigne ${this.signedFanCompact(detail.command)}`;
     } else {
       statusClass = "stale";
@@ -2626,23 +2677,27 @@ class DonaPsychroPanel extends HTMLElement {
       actual: this.fanActualSigned(room),
       command: this.numericState(room.fanCommand)
     });
-    const registerIntent = room.fanRoomKey
-      ? this._hass.callService("script", "dona_register_fan_command_intent", {
-          room: room.fanRoomKey,
-          signed_speed: signed,
-          source: "dona_panel",
-          reason: `panel slider ${room.name}`
-        })
-      : Promise.resolve();
-    registerIntent.then(() => this._hass.callService("input_number", "set_value", {
+    // Bookkeeping intent is best-effort and must NEVER gate the real command:
+    // HA's frontend can reject a script service call when the script errors
+    // internally, which previously skipped input_number.set_value entirely and
+    // silently broke the fan command. Fire it separately and swallow failures.
+    if (room.fanRoomKey) {
+      this._hass.callService("script", "dona_register_fan_command_intent", {
+        room: room.fanRoomKey,
+        signed_speed: signed,
+        source: "dona_panel",
+        reason: `panel slider ${room.name}`
+      }).catch(error => console.warn("[dona] register fan intent failed (command still sent)", error));
+    }
+    this._hass.callService("input_number", "set_value", {
       entity_id: room.fanCommand,
       value: signed
-    })).then(() => {
+    }).then(() => {
       const latest = this._fanPending.get(roomId);
       if (!latest) return;
       latest.inFlight = false;
       this._fanPending.set(roomId, latest);
-      this.setNotice(`Commande ${room.name}: ${this.signedFanCompact(signed)} envoyee.`);
+      this.setNotice(`Commande ${room.name} : ${this.signedFanCompact(signed)} envoyée.`);
       if (latest.dirty || this.signedFanValue(latest.signed) !== signed) {
         this.scheduleFanCommandFlush(roomId, FAN_COMMAND_RESEND_GUARD_MS);
       }
@@ -2716,7 +2771,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
     const text = this.$("influx-snippet")?.value || this.generateInfluxSnippet();
     navigator.clipboard?.writeText(text)
       .then(() => this.setNotice("Proposition InfluxDB copiee."))
-      .catch(() => this.setNotice("Copie impossible, selection manuelle disponible."));
+      .catch(() => this.setNotice("Copie impossible, sélection manuelle disponible."));
   }
 
   scheduleHistoryLoad(force) {
@@ -2768,7 +2823,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
       this.plot();
     } catch (error) {
       this.rooms.forEach(room => { room.history = []; });
-      this.setNotice(`Historique indisponible: ${error.message || error}`);
+      this.setNotice(`Historique indisponible : ${error.message || error}`);
       this.plot();
     }
   }
@@ -2804,8 +2859,8 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
           w: mixing(basis.t, basis.rh, this.state.pressure),
           count: basis.count,
           dailyCount: basis.dailyCount,
-          source: `Tpma ${COMFORT_BASIS_DAYS} j ponderes`,
-          method: `Tpma Givoni/adaptatif: moyenne exterieure prevalente calculee sur ${COMFORT_BASIS_DAYS} jours glissants. Les mesures sont agregees par tranches de 24 h, puis ponderees exponentiellement avec alpha=${COMFORT_TPMA_ALPHA}; la tranche la plus recente pese davantage que la plus ancienne.`
+          source: `Tpma ${COMFORT_BASIS_DAYS} j pondérés`,
+          method: `Tpma Givoni/adaptatif : moyenne extérieure prévalente calculée sur ${COMFORT_BASIS_DAYS} jours glissants. Les mesures sont agrégées par tranches de 24 h, puis pondérées exponentiellement avec alpha=${COMFORT_TPMA_ALPHA} ; la tranche la plus récente pèse davantage que la plus ancienne.`
         } : null;
         this.updateComfortBasisChip();
       } else {
@@ -2817,7 +2872,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
       this.outdoorComfortHistory = [];
       this.comfortBasis = null;
       this.updateComfortBasisChip();
-      this.setNotice(`Base confort exterieure indisponible: ${error.message || error}`);
+      this.setNotice(`Base confort extérieure indisponible : ${error.message || error}`);
       this.plot();
     }
   }
@@ -2921,7 +2976,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130009";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130010";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }
