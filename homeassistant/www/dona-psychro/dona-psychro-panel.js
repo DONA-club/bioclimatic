@@ -2756,7 +2756,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
     const buckets = Array.from({ length: COMFORT_BASIS_DAYS }, () => ({ t: 0, rh: 0, count: 0 }));
     const endMs = end.getTime();
     points.forEach(point => {
-      const ts = point.ts instanceof Date ? point.ts.getTime() : Number(point.ts);
+      const ts = point.ts instanceof Date ? point.ts.getTime() : new Date(point.ts).getTime();
       if (!Number.isFinite(ts) || !Number.isFinite(point.t) || !Number.isFinite(point.rh)) return;
       const ageDays = (endMs - ts) / 86400000;
       const bucket = Math.floor(ageDays);
@@ -2844,7 +2844,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130005";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130006";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }

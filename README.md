@@ -133,6 +133,7 @@ node --check homeassistant/www/dona-psychro/dona-psychro-panel.js
 ## Suivi des évolutions de cette session
 
 - **Corrigé** : débordement horizontal des boutons "Cadrage" (Auto/Pièce/Confort/Complet/Manuel) entre 720px et 1040px de largeur — le groupe ne passait pas à la ligne et le dernier bouton ("Manuel") était coupé. Le cluster passe désormais sur deux lignes dans cette plage.
+- **Corrigé** : la référence extérieure Tpma (7 jours pondérés) retombait systématiquement sur le repli instantané. `weightedOutdoorComfortBasis` appliquait `Number(point.ts)` à un timestamp ISO (chaîne), ce qui renvoyait `NaN` et vidait tous les buckets journaliers. Remplacé par `new Date(point.ts).getTime()`. Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130006`).
 - **Ajouté** : harnais de développement (`dev/`) pour prévisualiser et tester le panel sans Home Assistant — base réutilisable pour le mode portable.
 - **Prochaines étapes recommandées** :
   1. Compléter `config/site_house.yaml` avec les pièces réelles (le panel JS référence déjà 9 pièces : Salon, Cuisine, Réserve, Salle de bain, Chambre 1/2, Bureau, Living, Patio).
