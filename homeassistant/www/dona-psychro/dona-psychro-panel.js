@@ -11,6 +11,13 @@ const FAN_COMMAND_RESEND_GUARD_MS = 1600;
 const FAN_COMMAND_CONFIRM_MS = 2800;
 const COMFORT_BASIS_DAYS = 7;
 const COMFORT_TPMA_ALPHA = 0.8;
+// Comfort polygon scale factors (relative to the adaptive comfort center) used
+// to split the Givoni comfort zone into 4 ISO "rings": ring 4 (innermost,
+// best comfort) down to ring 1 (closest to the comfort boundary, risk of
+// drifting out of the zone). COMFORT_RESILIENCE_FACTOR defines a smaller disc
+// inside ring 4 where comfort is considered resilient to short drifts.
+const COMFORT_RING_FACTORS = [.34, .58, .78];
+const COMFORT_RESILIENCE_FACTOR = .16;
 
 // Deployment mapping.
 // Keep the technical HA ids stable, but expose generic labels so the repository
@@ -1441,6 +1448,44 @@ class DonaPsychroPanel extends HTMLElement {
     return inside ? distanceScore : Math.min(64, distanceScore * .72);
   }
 
+  // Locates a room inside the 4 ISO comfort rings (see COMFORT_RING_FACTORS),
+  // and flags the small "resilience" disc near the comfort center
+  // (COMFORT_RESILIENCE_FACTOR). Returns null when the room is outside the
+  // comfort polygon entirely.
+  comfortRingInfo(room, model, comfortPoly = null) {
+    const poly = comfortPoly || this.comfortPolygon(model);
+    if (!polygonContains(poly, room)) return null;
+    const center = { t: model.centerT, w: model.centerW };
+    let ring = 1;
+    if (polygonContains(scalePolygon(poly, center, COMFORT_RING_FACTORS[2]), room)) ring = 2;
+    if (polygonContains(scalePolygon(poly, center, COMFORT_RING_FACTORS[1]), room)) ring = 3;
+    if (polygonContains(scalePolygon(poly, center, COMFORT_RING_FACTORS[0]), room)) ring = 4;
+    const resilient = ring === 4 && polygonContains(scalePolygon(poly, center, COMFORT_RESILIENCE_FACTOR), room);
+    return { ring, resilient };
+  }
+
+  // Short, weighted explanation of a room's score for the score tooltip:
+  // states the temperature and humidity-ratio gaps to the comfort center
+  // (humidity weighs 3x in the distance formula), whether the room sits
+  // inside the comfort polygon, and its ISO ring / resilience position.
+  scoreExplanation(room, model, comfortPoly, score, sep = " ") {
+    const poly = comfortPoly || this.comfortPolygon(model);
+    const dT = room.t - model.centerT;
+    const dW = room.w - model.centerW;
+    const parts = [`Score ${score}/100.`];
+    parts.push(`Ecart temperature vs centre confort: ${dT >= 0 ? "+" : ""}${dT.toFixed(1)} °C (poids x1).`);
+    parts.push(`Ecart humidite vs centre confort: ${dW >= 0 ? "+" : ""}${dW.toFixed(2)} g/kg (poids x3).`);
+    if (!polygonContains(poly, room)) {
+      parts.push("Hors de la zone de confort Givoni: score plafonne.");
+    } else {
+      const ring = this.comfortRingInfo(room, model, poly);
+      if (ring) {
+        parts.push(`Anneau de confort ISO ${ring.ring}/4${ring.resilient ? " + zone de resilience (proche du centre)" : ""}.`);
+      }
+    }
+    return parts.join(sep);
+  }
+
   zone(room, model, comfortPoly = null) {
     if (room.outdoor) return "air neuf";
     const poly = comfortPoly || this.comfortPolygon(model);
@@ -1450,6 +1495,17 @@ class DonaPsychroPanel extends HTMLElement {
     if (room.w > model.FS(room.t, 80)) return "humide";
     if (room.w < model.FS(room.t, 20)) return "trop sec";
     return "hors confort";
+  }
+
+  // Human-readable zone label: when a room is in "confort", append its ISO
+  // ring (4/4 .. 1/4) and the resilience flag for ring 4, e.g.
+  // "confort 4/4 · resilience" or "confort 2/4".
+  zoneLabel(room, model, comfortPoly = null, zone = null) {
+    const z = zone || this.zone(room, model, comfortPoly);
+    if (z !== "confort") return z;
+    const ring = this.comfortRingInfo(room, model, comfortPoly);
+    if (!ring) return z;
+    return `confort ${ring.ring}/4${ring.resilient ? " · resilience" : ""}`;
   }
 
   actionFor(room, patio, model) {
@@ -1542,12 +1598,16 @@ class DonaPsychroPanel extends HTMLElement {
     };
   }
 
+  // The 3 ISO comfort rings inside the comfort polygon (COMFORT_RING_FACTORS),
+  // splitting it into 4 zones: ring 4 (innermost) to ring 1 (the polygon
+  // boundary itself, not drawn here).
   comfortContourTraces(poly, model) {
     const center = { t: model.centerT, w: model.centerW };
-    return [.34, .58, .78].map((factor, index) => {
+    return COMFORT_RING_FACTORS.map((factor, index) => {
       const scaled = scalePolygon(poly, center, factor);
       const closed = [...scaled, scaled[0]];
-      const label = `${Math.round((1 - factor) * 100)}% du centre`;
+      const ring = COMFORT_RING_FACTORS.length - index + 1;
+      const label = `Confort ${ring}/4`;
       return {
         x: closed.map(p => p[0]),
         y: closed.map(p => p[1]),
@@ -1645,22 +1705,29 @@ class DonaPsychroPanel extends HTMLElement {
     return traces;
   }
 
-  comfortTrailTraces(patioHistory, pressure) {
-    if (!Array.isArray(patioHistory) || patioHistory.length < 2) return [];
-    const centers = this.compressTrail(patioHistory.map(point => {
-      const m = this.comfortModel(point.t, pressure);
-      const C = this.comfortPolygon(m);
-      const center = polygonCentroid(C);
-      return center ? {
-        t: center.t,
-        w: center.w,
-        rh: point.rh,
-        ts: point.ts,
-        hour: point.hour,
-        count: point.count || 1
-      } : null;
-    }).filter(Boolean));
-    return this.trailSegmentTraces(centers, "#a7f3d0", "derive zone confort", false, "dot");
+  // Soft, blurred-looking disc around the comfort center, marking the
+  // "resilience" zone (COMFORT_RESILIENCE_FACTOR): a margin inside ring 4
+  // where comfort is robust to short drifts. Drawn as nested translucent
+  // fills (no stroke) to read as a glow rather than a sharp boundary.
+  resilienceDiscTraces(poly, model) {
+    const center = { t: model.centerT, w: model.centerW };
+    const disc = scalePolygon(poly, center, COMFORT_RESILIENCE_FACTOR);
+    return [1, .65, .35].map((mult, index) => {
+      const scaled = scalePolygon(disc, center, mult);
+      const closed = [...scaled, scaled[0]];
+      return {
+        x: closed.map(p => p[0]),
+        y: closed.map(p => p[1]),
+        type: "scatter",
+        mode: "lines",
+        fill: "toself",
+        fillcolor: `rgba(167,243,208,${[.07, .09, .12][index]})`,
+        line: { color: "rgba(167,243,208,0)", width: 0 },
+        name: "Zone de resilience (confort 4/4)",
+        hoverinfo: "skip",
+        showlegend: false
+      };
+    });
   }
 
   actionVectorTrace(room, target, title) {
@@ -1861,6 +1928,7 @@ class DonaPsychroPanel extends HTMLElement {
       traces.push(this.polyTrace(EC, "Rafraichissement evaporatif", "rgba(88,28,135,.052)", "rgba(167,139,250,.32)"));
       traces.push(this.polyTrace(C, "Zone de confort adaptatif", "rgba(20,83,45,.30)", "rgba(34,197,94,.70)"));
       traces.push(...this.comfortContourTraces(C, model));
+      traces.push(...this.resilienceDiscTraces(C, model));
       traces.push(this.zoneHoverTrace(C, "Zone de confort adaptatif", "#34d399", `Reference: ${comfort.source || "patio"}<br>${comfort.method || ""}<br>Centre: ${model.centerT.toFixed(1)} °C / ${model.centerW.toFixed(2)} g/kg`));
       traces.push(this.zoneHoverTrace(VN, "Ventilation naturelle", "#60a5fa", "Domaine bioclimatique indicatif"));
       traces.push(this.zoneHoverTrace(V, "Ventilation nocturne", "#7dd3fc", "Domaine bioclimatique indicatif"));
@@ -1879,8 +1947,6 @@ class DonaPsychroPanel extends HTMLElement {
       });
     }
     traces.push(...this.humidityLabelTraces(P, ranges));
-
-    if (this.state.trails) traces.push(...this.comfortTrailTraces(this.outdoorComfortHistory, P));
     if (this.state.floorLinks) traces.push(...this.floorLinkTraces());
 
     this.rooms.forEach(room => {
@@ -1906,7 +1972,9 @@ class DonaPsychroPanel extends HTMLElement {
         },
         name: room.name,
         showlegend: false,
-        hovertemplate: `<b>${room.name}</b><br>Derniere mesure: ${room.updatedLabel || "inconnue"}<br>T: %{x:.1f} °C<br>HA: %{y:.2f} g/kg<br>HR: ${room.rhValue.toFixed(0)} %<br>Zone: ${this.zone(room, model, C)}<extra></extra>`
+        hovertemplate: room.outdoor
+          ? `<b>${room.name}</b><br>Derniere mesure: ${room.updatedLabel || "inconnue"}<br>T: %{x:.1f} °C<br>HA: %{y:.2f} g/kg<br>HR: ${room.rhValue.toFixed(0)} %<br>Zone: ${this.zone(room, model, C)}<extra></extra>`
+          : `<b>${room.name}</b><br>Derniere mesure: ${room.updatedLabel || "inconnue"}<br>T: %{x:.1f} °C<br>HA: %{y:.2f} g/kg<br>HR: ${room.rhValue.toFixed(0)} %<br>Zone: ${this.zoneLabel(room, model, C)}<br>${this.scoreExplanation(room, model, C, Math.round(this.score(room, model, C)), "<br>")}<extra></extra>`
       });
     });
 
@@ -2240,13 +2308,14 @@ class DonaPsychroPanel extends HTMLElement {
       groupNode.innerHTML = `<div class="floor-title"><span>${floor}</span><span>${group.length} capteurs · score ${Math.round(avg)}</span></div>`;
       group.forEach(({ room, score }) => {
         const z = this.zone(room, model, comfortPoly);
+        const label = this.zoneLabel(room, model, comfortPoly, z);
         const color = scoreColor(score);
         const node = document.createElement("div");
         node.className = `room ${room.id === this.state.selected ? "selected" : ""}`;
-        node.title = `${room.name} - ${z} - score ${score} - ${room.t.toFixed(1)} °C / ${room.rhValue.toFixed(0)} %`;
+        node.title = `${room.name} - ${label} - score ${score} - ${room.t.toFixed(1)} °C / ${room.rhValue.toFixed(0)} %`;
         node.innerHTML = `<i class="swatch" style="color:${room.color};background:${room.color}"></i>
-          <div><b>${room.name}</b><span>${room.t.toFixed(1)} °C · ${room.rhValue.toFixed(0)} % · ${z}</span></div>
-          <div class="score" style="color:${color};background:${scoreBgColor(score, .13)};border-color:${scoreBgColor(score, .34)}">${score}</div>`;
+          <div><b>${room.name}</b><span>${room.t.toFixed(1)} °C · ${room.rhValue.toFixed(0)} % · ${label}</span></div>
+          <div class="score" title="${this.scoreExplanation(room, model, comfortPoly, score)}" style="color:${color};background:${scoreBgColor(score, .13)};border-color:${scoreBgColor(score, .34)}">${score}</div>`;
         node.addEventListener("click", () => {
           this.state.selected = room.id;
           this.plot();
@@ -2298,7 +2367,7 @@ class DonaPsychroPanel extends HTMLElement {
     this.$("selected-title").textContent = room.name;
     this.$("selected-subtitle").textContent = room.outdoor
       ? "reference air exterieur"
-      : `${this.zone(room, model, comfortPoly)} · score ${selectedScore}`;
+      : `${this.zoneLabel(room, model, comfortPoly)} · score ${selectedScore}`;
     this.$("m-temp").textContent = `${room.t.toFixed(1)} °C`;
     this.$("m-rh").textContent = `${room.rhValue.toFixed(0)} %`;
     this.$("m-ha").textContent = `${room.w.toFixed(2)} g/kg`;
@@ -2844,7 +2913,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130007";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130008";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }
