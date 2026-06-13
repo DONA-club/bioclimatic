@@ -1,118 +1,127 @@
 # DONA Bioclimatic
 
-Cockpit psychrometrique et moteur bioclimatique portable pour suivre le confort d'une habitation ou d'un systeme technique, recommander des actions et tracer les commandes d'actionneurs.
+Cockpit psychrométrique et moteur bioclimatique pour suivre le confort d'une habitation, recommander des actions (ventilation, purge, chauffage) et tracer les commandes d'actionneurs (ventilateurs plafond, VMC...).
 
-## Recommandation Git
+Le projet est pensé pour fonctionner dans deux contextes :
 
-Je recommande un seul depot monorepo, maintenu sur `main`, avec trois dossiers clairement separes :
+- **Intégré à Home Assistant** : panel `panel_custom` + package YAML, branché sur vos capteurs et helpers existants.
+- **Portable** : noyau Python autonome (Raspberry Pi, mini-PC, serveur local), sans dépendance Home Assistant, prêt pour MQTT/API/InfluxDB.
 
-- `src/dona_bioclimatic/` : noyau Python portable, testable, sans dependance Home Assistant ;
-- `homeassistant/` : adapter Home Assistant, vrai `panel_custom`, packages et installateur ;
-- `config/` et `docs/` : contrats YAML, exemples de maison/systeme, documentation scientifique et operationnelle.
+## Structure du dépôt
 
-Deux applications separees seraient prematurees, parce que le visuel, les scores, les points psychrometriques et les actionneurs partagent le meme modele. Des branches longues `ha` et `python-runtime` ne sont utiles que si tu veux publier des releases separees. Le plus sain maintenant :
-
-- `main` : source commune et stable ;
-- tags de release : `ha-v0.x`, `python-v0.x` ;
-- branches courtes de travail : `feature/ha-panel`, `feature/python-runtime`, puis merge dans `main`.
-
-## Fonctionnement JavaScript
-
-Le fichier principal est `homeassistant/www/dona-psychro/dona-psychro-panel.js`.
-
-Il fournit un vrai Web Component `panel_custom` :
-
-- lecture live via `hass.states` quand le panel tourne dans Home Assistant ;
-- historique court via WebSocket HA `history/history_during_period` ;
-- pression atmospherique mesuree ;
-- diagramme psychrometrique Givoni-Milne ;
-- trajectoires de pieces et capteurs exterieurs ;
-- zones de confort, ventilation, chauffage, humidification/deshumidification ;
-- score visuel par piece ;
-- commandes de ventilateurs signees de `-6` a `+6` via helpers `input_number`;
-- synchronisation commande demandee / etat observe / divergence.
-
-La fenetre `Systeme live` est preparee pour le mode portable :
-
-- MQTT pour les valeurs instantanees ;
-- API historique pour les series longues ;
-- backend Python ou proxy pour garder les secrets cote serveur ;
-- aucun token InfluxDB, MQTT ou box domotique dans le navigateur.
-
-## Fonctionnement Python
-
-Le noyau Python est dans `src/dona_bioclimatic/`.
-
-- `psychrometrics.py` : humidite absolue, ratio d'humidite, enthalpie, rosee, bulbe humide ;
-- `givoni.py` : bandes de confort et aides Givoni/ASHRAE ;
-- `strategy.py` : evaluation de la maison, priorites et propositions d'actions ;
-- `runtime.py` : transforme YAML + mesures en `CockpitView` JSON ;
-- `influx.py` : lecture InfluxDB v2 cote serveur et aide au mapping ;
-- `config_schema.py` : schema des fichiers YAML maison/systeme/actionneurs.
-
-Le Python est concu pour tourner sur Raspberry Pi, mini-PC ou serveur local. Il ne depend pas de Home Assistant : Home Assistant devient un adapter parmi d'autres.
-
-## Configurations
-
-- `config/site_house.yaml` : habitation, pieces, etages, capteurs, volumes, actionneurs ;
-- `config/site_system.yaml` : systeme technique, modules, entree/sortie, extracteur, echangeur, condenseur ;
-- `config/fan_airflow.yaml` : tables ventilateurs, debit, RPM, convention de vitesse signee ;
-- `config/house_geometry.yaml` : geometrie statique et coefficients de transfert ;
-- `config/influx_mapping.yaml` : strategie de mapping InfluxDB ;
-- `homeassistant/packages/dona_house_model.yaml` : helpers et capteurs calcules HA.
-
-Les noms publics sont generiques (`Bureau`, `Chambre 1`, `Chambre 2`). Dans une installation reelle, les entity_id peuvent etre adaptes dans un fichier local prive.
-
-## Score des pieces
-
-Deux scores existent aujourd'hui, avec deux usages differents.
-
-Le score JavaScript est le score visuel du diagramme. Il part du centre de la zone de confort adaptative et mesure la distance psychrometrique :
-
-```text
-dT = temperature_piece - temperature_centre
-dW = humidite_absolue_piece - humidite_absolue_centre
-score = 100 - sqrt(dT^2 + (3*dW)^2) / 8 * 100
+```
+src/dona_bioclimatic/   noyau Python portable (psychrométrie, Givoni, stratégie, runtime, CLI)
+homeassistant/          adapter Home Assistant : panel JS, package YAML, installateur
+config/                 contrats YAML (maison, système technique, ventilateurs, géométrie, mapping Influx)
+docs/                   documentation scientifique et opérationnelle
+dev/                    harnais de prévisualisation du panel sans Home Assistant
+examples/               exemples de snapshot / valeurs
+tests/                  tests unitaires (Python) + validation du panel JS
 ```
 
-Le score est borne entre 0 et 100. Si le point est hors du polygone de confort, il est plafonne pour eviter qu'une piece tres proche du centre mais deja hors limite soit presentee comme excellente.
+## 1. Installation dans Home Assistant
 
-Le score Python est operationnel. Il part de 100 et applique des penalites pour :
+Le panel est un Web Component natif (`panel_custom`), sans framework. Il lit vos entités via `hass.states` et l'historique via le WebSocket `history/history_during_period`.
 
-- temperature sous ou au-dessus de la cible ;
-- humidite relative hors bande ;
-- CO2 au-dessus des seuils doux/durs ;
-- COV au-dessus des seuils doux/durs.
+```bash
+python3 homeassistant/install_to_config.py /chemin/vers/config_ha
+# ou
+./homeassistant/deploy_to_ha.sh /chemin/vers/config_ha
+```
 
-La prochaine unification consistera a exposer le score Python dans l'API et a laisser le panel l'afficher, tout en gardant le score geometrique comme indicateur graphique secondaire.
+Ce script :
 
-## Methode Givoni et 7 jours glissants
+- copie `homeassistant/www/dona-psychro/` (panel JS + Plotly) dans `<config>/www/dona-psychro/` ;
+- copie `homeassistant/packages/dona_house_model.yaml` dans `<config>/packages/` ;
+- ajoute (ou fusionne, sans écraser) les sections `panel_custom` et `packages` de `configuration.yaml`, avec une sauvegarde horodatée (`configuration.yaml.dona-backup-<date>`).
 
-La zone adaptative utilise une reference exterieure unique appelee ici Tpma : temperature exterieure prevalente.
+Après installation : `ha core check`, puis recharger les helpers/templates ou redémarrer Home Assistant.
 
-Implementation actuelle du panel :
+### Adapter le mapping à votre maison
 
-1. charger 7 jours d'historique exterieur temperature + humidite ;
-2. couper la periode en 7 tranches glissantes de 24 h ;
-3. calculer la moyenne de chaque tranche ;
-4. appliquer une ponderation exponentielle `alpha = 0.8`, la tranche la plus recente pesant plus que la plus ancienne ;
-5. utiliser cette reference unique pour zones, scores et actions.
+Le panel attend des entity_id précis, déclarés dans la constante `CONFIG` en tête de [dona-psychro-panel.js](homeassistant/www/dona-psychro/dona-psychro-panel.js) (capteurs `sensor.climat_<piece>_temperature`/`_humidite_relative`, ventilateurs `input_number.consigne_vitesse_ventilateur_<piece>_signee`, etc.). Adaptez cette liste à vos `entity_id` réels — la fenêtre **Source live / Système live** du panel permet aussi un mapping partiel à la volée.
 
-Si le panel affiche un repli instantane, c'est que l'historique 7 jours n'a pas ete obtenu. Causes typiques :
+`config/site_house.yaml` est l'équivalent déclaratif côté Python : il ne couvre aujourd'hui que 3 pièces d'exemple (Patio, Living, Chambre). Pour que le noyau Python (scores, CLI, futur connecteur) reflète toute la maison, complétez ce fichier avec vos pièces réelles, capteurs et actionneurs, en suivant le même `entity_id` que dans `CONFIG`.
 
-- Recorder Home Assistant conserve moins de 7 jours ;
-- les capteurs exterieurs sont exclus du Recorder ;
-- l'historique HA est vide ou purge ;
-- l'appel WebSocket `history/history_during_period` est trop lourd ou echoue ;
-- la session frontend ne recoit pas encore la reponse au moment du rendu.
+## 2. Prévisualiser le panel sans Home Assistant (`dev/`)
 
-Pour verifier :
+Pour itérer sur le design/responsive sans redéployer dans Home Assistant à chaque modification, un harnais autonome simule l'objet `hass` (capteurs, historique 7 jours synthétique, services) :
 
-- ouvrir l'historique Home Assistant du capteur exterieur sur 7 jours ;
-- verifier `recorder.purge_keep_days >= 7` ;
-- verifier que les entites exterieures temperature/humidite ne sont pas exclues ;
-- surveiller la console navigateur du panel ;
-- en mode portable, preferer l'API historique Python/InfluxDB pour calculer la Tpma cote serveur.
+```bash
+python3 -m http.server 4173 --directory dev
+# puis ouvrir http://localhost:4173/
+```
+
+`dev/index.html` charge `dona-psychro-panel.js` via le lien symbolique `dev/local -> ../homeassistant/www` et injecte un `hass` factice couvrant toutes les entités déclarées dans `CONFIG` (température/humidité par pièce, modèle de ventilateur, qualité de l'air, pression). Utile pour :
+
+- tester le rendu desktop/tablette/mobile (le panel a des points de rupture à 1040px et 720px) ;
+- vérifier une modification de CSS/JS avant de la pousser sur Home Assistant ;
+- préparer le portage vers une interface web portable (le même `dona-psychro-panel.js` pourra être servi par un backend Python).
+
+Après toute modification du JS, incrémenter le suffixe `?v=` du `<script src>` dans `dev/index.html` pour éviter le cache navigateur pendant les itérations.
+
+## 3. Noyau Python portable
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e ".[standalone]"
+
+PYTHONPATH=src python3 -m dona_bioclimatic.cli --help
+```
+
+Modules de `src/dona_bioclimatic/` :
+
+| Module | Rôle |
+| --- | --- |
+| `psychrometrics.py` | humidité absolue, ratio d'humidité, enthalpie, point de rosée, bulbe humide |
+| `givoni.py` | bandes de confort adaptatives ASHRAE/Givoni |
+| `models.py` | contrats (`RoomSample`, `HouseSnapshot`, `CommandProposal`, `StrategyResult`) |
+| `strategy.py` | évaluation des pièces, score opérationnel (100 - pénalités), propositions d'action |
+| `runtime.py` | assemble config YAML + mesures en `CockpitView` JSON |
+| `influx.py` | client InfluxDB v2 côté serveur (lecture seule), aide au mapping |
+| `config_schema.py` | schéma des fichiers YAML maison/système/actionneurs |
+| `cli.py` | sous-commandes : `assess`, `build-cockpit`, `init-config`, `inspect-influx` |
+
+Le Python ne dépend ni de Home Assistant ni du navigateur : aucun token n'y transite, tout reste côté serveur (voir `config/site_house.yaml`, champ `influx.token_env`).
+
+## 4. Configuration (`config/`)
+
+| Fichier | Contenu |
+| --- | --- |
+| `site_house.yaml` | habitation : groupes/étages, pièces, capteurs, actionneurs |
+| `site_system.yaml` | système technique : modules, échangeur, condenseur, extracteur |
+| `fan_airflow.yaml` | tables ventilateurs (débit, RPM, convention de vitesse signée) |
+| `house_geometry.yaml` | géométrie des pièces, volumes, zones d'occupation |
+| `influx_mapping.yaml` | convention de tags pour le mapping InfluxDB |
+| `actuators.yaml` | vocabulaire des actionneurs (ventilateur, VMC, chauffage, humidificateur) |
+
+## 5. Score des pièces — deux indicateurs, un seul à terme
+
+- **Score visuel (JS)** : distance psychrométrique au centre de la zone de confort adaptative — `score = 100 - sqrt(dT² + (3·dW)²) / 8 * 100`, plafonné si hors polygone. Sert d'indicateur graphique immédiat.
+- **Score opérationnel (Python)** : part de 100 et applique des pénalités (température hors cible, humidité relative hors bande, CO2/COV au-delà des seuils doux/durs).
+
+Objectif (voir [docs/scoring-and-givoni.md](docs/scoring-and-givoni.md)) : exposer le score Python dans `CockpitView` et l'afficher dans le panel, le score géométrique restant un indicateur secondaire.
+
+## 6. Méthode Givoni et référence extérieure 7 jours (Tpma)
+
+La zone de confort adaptative utilise une température extérieure prévalente (Tpma) : moyenne de 7 tranches glissantes de 24h, pondérées exponentiellement (`alpha = 0.8`, la plus récente pèse le plus). Si le panel affiche un repli instantané :
+
+- vérifier que `recorder.purge_keep_days >= 7` ;
+- vérifier que les capteurs extérieurs ne sont pas exclus du Recorder ;
+- surveiller la console navigateur (timeout/échec du WebSocket `history/history_during_period`).
+
+En mode portable, ce calcul migrera côté serveur (API historique/InfluxDB), supprimant cette dépendance au Recorder HA.
+
+## 7. Mode portable (Raspberry Pi) — état et roadmap
+
+| Brique | État |
+| --- | --- |
+| Noyau Python (psychrométrie, stratégie, scores, CLI) | ✅ fonctionnel, testé |
+| Lecture InfluxDB v2 côté serveur | ✅ fonctionnel (`influx.py`) |
+| Connecteur MQTT (valeurs live) | ⏳ à implémenter |
+| API historique (séries longues) | ⏳ à implémenter |
+| Panel JS servi hors Home Assistant | ⏳ à adapter (le harnais `dev/` est la première étape) |
 
 ## Tests
 
@@ -121,36 +130,15 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 node --check homeassistant/www/dona-psychro/dona-psychro-panel.js
 ```
 
-Installer les dependances optionnelles :
+## Suivi des évolutions de cette session
 
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -e ".[standalone]"
-```
+- **Corrigé** : débordement horizontal des boutons "Cadrage" (Auto/Pièce/Confort/Complet/Manuel) entre 720px et 1040px de largeur — le groupe ne passait pas à la ligne et le dernier bouton ("Manuel") était coupé. Le cluster passe désormais sur deux lignes dans cette plage.
+- **Ajouté** : harnais de développement (`dev/`) pour prévisualiser et tester le panel sans Home Assistant — base réutilisable pour le mode portable.
+- **Prochaines étapes recommandées** :
+  1. Compléter `config/site_house.yaml` avec les pièces réelles (le panel JS référence déjà 9 pièces : Salon, Cuisine, Réserve, Salle de bain, Chambre 1/2, Bureau, Living, Patio).
+  2. Unifier le score Python/JS via `CockpitView`.
+  3. Implémenter le connecteur MQTT et l'API historique pour le mode Raspberry Pi.
 
 ## Publication GitHub
 
-Depuis ce repertoire :
-
-```bash
-git status
-git add .gitignore README.md config docs examples homeassistant pyproject.toml src tests
-git commit -m "Prepare Dona Bioclimatic monorepo"
-git branch -M main
-git remote add origin git@github.com:<user>/dona-bioclimatic.git
-git push -u origin main
-```
-
-Branches optionnelles si tu veux des canaux de release separes :
-
-```bash
-git switch -c release/homeassistant
-git push -u origin release/homeassistant
-git switch main
-git switch -c release/python-runtime
-git push -u origin release/python-runtime
-git switch main
-```
-
-Ma recommandation reste : garder `main` comme source de verite, publier des tags/releases, et ne creer des branches longues que pour packaging ou experimentation lourde.
+Monorepo, branche `main` comme source de vérité ; tags de release `ha-vX.Y` / `python-vX.Y` pour les paquets publiés séparément si besoin.
