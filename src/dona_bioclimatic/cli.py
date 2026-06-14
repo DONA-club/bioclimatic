@@ -54,6 +54,7 @@ def main() -> None:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8770)
     serve.add_argument("--pressure", type=float, default=1013.25, help="Atmospheric pressure in hPa")
+    serve.add_argument("--history", default="auto", choices=["auto", "memory", "influx"], help="History backend (auto: Influx if configured, else memory)")
 
     args = parser.parse_args()
 
@@ -80,7 +81,7 @@ def main() -> None:
     elif args.command == "serve":
         from .server import serve as serve_cockpit
 
-        serve_cockpit(args.site, args.values, host=args.host, port=args.port, pressure_hpa=args.pressure)
+        serve_cockpit(args.site, args.values, host=args.host, port=args.port, pressure_hpa=args.pressure, history=args.history)
 
 
 def _print_assessment(path: Path) -> None:

@@ -1178,9 +1178,16 @@ class DonaPsychroPanel extends HTMLElement {
   // command services). See src/dona_bioclimatic/server.py.
   set cockpit(view) {
     if (!view || !Array.isArray(view.points)) return;
+    const firstView = !this._portable;
     this._portable = true;
     this.ingestCockpit(view);
     if (this._plotlyReady) this.plot();
+    // Pull trails once on the first view and whenever the trail window is on;
+    // throttled so repeated live updates don't spam /api/history.
+    if (this.state.trails && (firstView || !this._cockpitHistoryAt || Date.now() - this._cockpitHistoryAt > 20000)) {
+      this._cockpitHistoryAt = Date.now();
+      this.loadCockpitHistory();
+    }
   }
 
   get cockpit() {
@@ -1199,6 +1206,10 @@ class DonaPsychroPanel extends HTMLElement {
     if (Number.isFinite(view.pressure_hpa)) this.state.pressure = view.pressure_hpa;
     const labels = view.group_labels || {};
     const existingColors = new Map(this.rooms.map(room => [room.id, room.color]));
+    // Carry trails across rebuilds: every live update rebuilds this.rooms, so
+    // without this the accumulated history would be wiped between (throttled)
+    // /api/history reloads and the trail would flicker to nothing.
+    const existingHistory = new Map(this.rooms.map(room => [room.id, room.history]));
     let colorIndex = 0;
     this.rooms = (view.points || []).map(point => {
       const outdoor = point.kind === "exterior";
@@ -1217,7 +1228,7 @@ class DonaPsychroPanel extends HTMLElement {
         t: point.temp_c,
         rhValue: point.rh_pct,
         w,
-        history: [],
+        history: existingHistory.get(point.key) || [],
         pyScore: Number.isFinite(point.score) ? point.score : null,
         updatedLabel: updated && Number.isFinite(updated.getTime())
           ? updated.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
@@ -2909,6 +2920,16 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 
   scheduleHistoryLoad(force) {
+    if (this._portable) {
+      if (this.state.historyHours <= 0) {
+        this.rooms.forEach(room => { room.history = []; });
+        this.outdoorComfortHistory = [];
+        if (this._plotlyReady) this.plot();
+        return;
+      }
+      this.loadCockpitHistory();
+      return;
+    }
     if (!this._hass?.callWS) return;
     if (this.state.historyHours <= 0) {
       window.clearTimeout(this._historyTimer);
@@ -3088,6 +3109,59 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
     return Number.isFinite(value) && Number.isFinite(time.getTime()) ? { value, time } : null;
   }
 
+  // Portable mode: pull the normalized history series from the hub's
+  // /api/history (keyed <space>.<metric>) and rebuild each room's trail in the
+  // same {t, rh, w, ts, hour} shape the chart already consumes. The outdoor
+  // (patio) trail also feeds the comfort-center trajectory.
+  async loadCockpitHistory() {
+    if (!this._portable) return;
+    const hours = this.state.historyHours || 12;
+    try {
+      const response = await fetch(`/api/history?window=${hours}h`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const series = data.series || {};
+      this.rooms.forEach(room => {
+        room.history = this.combineSeries(series[`${room.id}.temperature`] || [], series[`${room.id}.humidity`] || []);
+      });
+      const patio = this.patio();
+      this.outdoorComfortHistory = patio ? (this.rooms.find(room => room.id === patio.id)?.history || []) : [];
+      if (this._plotlyReady) this.plot();
+    } catch (error) {
+      console.warn("[dona portable] history unavailable", error);
+    }
+  }
+
+  // Pair a temperature series and a humidity series (each [{ts, value}]) into
+  // trail points, matching each temperature to the nearest-in-time humidity
+  // sample within 10 minutes — same tolerance as the Home Assistant path.
+  combineSeries(tempSamples, rhSamples) {
+    const toPoints = samples => samples
+      .map(sample => ({ time: new Date(sample.ts), value: Number(sample.value) }))
+      .filter(sample => Number.isFinite(sample.value) && Number.isFinite(sample.time.getTime()))
+      .sort((a, b) => a.time - b.time);
+    const temps = toPoints(tempSamples);
+    const rhs = toPoints(rhSamples);
+    if (!temps.length || !rhs.length) return [];
+    const points = [];
+    let rhIndex = 0;
+    temps.forEach(temp => {
+      while (rhIndex + 1 < rhs.length && rhs[rhIndex + 1].time <= temp.time) rhIndex += 1;
+      const nearest = [rhs[rhIndex], rhs[rhIndex + 1]]
+        .filter(Boolean)
+        .sort((a, b) => Math.abs(a.time - temp.time) - Math.abs(b.time - temp.time))[0];
+      if (!nearest || Math.abs(nearest.time - temp.time) > 10 * 60 * 1000) return;
+      points.push({
+        t: temp.value,
+        rh: nearest.value,
+        w: mixing(temp.value, nearest.value, this.state.pressure),
+        ts: temp.time.toISOString(),
+        hour: temp.time.toLocaleString("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })
+      });
+    });
+    return points;
+  }
+
   combineHistory(tempSeries, rhSeries) {
     const temps = tempSeries.map(record => this.historyValue(record)).filter(Boolean);
     const rhs = rhSeries.map(record => this.historyValue(record)).filter(Boolean);
@@ -3110,7 +3184,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130012";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606150013";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }

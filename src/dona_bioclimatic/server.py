@@ -1,45 +1,127 @@
 """Portable HTTP bridge: serve the cockpit panel and a live CockpitView JSON.
 
-This is the "Python CockpitView -> panel" bridge. The same `dona-psychro-panel.js`
-that runs inside Home Assistant is served here as a static asset, but instead of
-reading Home Assistant entities it is fed the `CockpitView` produced by the Python
-engine (`build_cockpit_view`). No Home Assistant, no browser-side secret: the panel
-becomes a thin renderer over the portable engine.
+This is the "Python CockpitView -> panel" bridge and the connectivity hub. The
+same `dona-psychro-panel.js` that runs inside Home Assistant is served here as a
+static asset, but instead of reading Home Assistant entities it is fed the
+`CockpitView` produced by the Python engine, plus a normalized history series.
+
+A single `CockpitService` owns the normalized `MeasurementStore`: a background
+loop pulls the latest values from a `LiveSource`, records them into a
+`HistoryProvider`, and rebuilds the `CockpitView`. Every backend (file, MQTT,
+InfluxDB, …) is reduced to those two abstractions, so the routes below never
+depend on the source.
 
 Routes:
-  GET /                      -> web/index.html (host page that polls the API)
-  GET /static/<file>         -> homeassistant/www/dona-psychro/<file> (panel + Plotly)
-  GET /api/cockpit           -> CockpitView JSON, rebuilt on every request
+  GET /                      -> web/index.html (host page)
+  GET /static/<file>         -> panel assets
+  GET /local/dona-psychro/.. -> panel assets (path the panel hardcodes for Plotly)
+  GET /api/cockpit           -> CockpitView JSON (latest refresh)
+  GET /api/history[?window=&series=] -> normalized history series JSON
+  GET /api/health            -> service + source/provider status
 
-The CockpitView is rebuilt from the YAML site config plus a latest-values JSON file
-on each request, so editing the values file is reflected on the next poll without
-restarting the server. Only the Python stdlib is used.
+Only the Python stdlib is used here; backends live in sources.py / influx.py.
 """
 
 from __future__ import annotations
 
 import json
 import mimetypes
+import threading
+import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
-from .config_schema import load_site_config
+from .config_schema import SiteConfig, load_site_config
 from .runtime import MeasurementStore, build_cockpit_view
+from .sources import FileLiveSource, HistoryProvider, LiveSource, MemoryHistoryProvider
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PANEL_DIR = REPO_ROOT / "homeassistant" / "www" / "dona-psychro"
 WEB_DIR = REPO_ROOT / "web"
 
 
-def _cockpit_payload(site_path: Path, values_path: Path, pressure_hpa: float) -> bytes:
-    """Rebuild the CockpitView from config + latest values and serialize it."""
-    site = load_site_config(site_path)
-    values = MeasurementStore.from_plain_dict(json.loads(values_path.read_text(encoding="utf-8")))
-    view = build_cockpit_view(site, values, pressure_hpa=pressure_hpa)
-    return json.dumps(view.to_dict(), ensure_ascii=False).encode("utf-8")
+class CockpitService:
+    """Owns the normalized store, refreshes it from a LiveSource, and records
+    history. Thread-safe: a background loop refreshes while requests read."""
+
+    def __init__(
+        self,
+        site: SiteConfig,
+        live_source: LiveSource,
+        history_provider: HistoryProvider,
+        pressure_hpa: float = 1013.25,
+        refresh_seconds: float = 5.0,
+    ) -> None:
+        self.site = site
+        self.live_source = live_source
+        self.history_provider = history_provider
+        self.pressure_hpa = pressure_hpa
+        self.refresh_seconds = max(1.0, refresh_seconds)
+        self._lock = threading.Lock()
+        self._store = MeasurementStore({})
+        self._view: dict[str, object] = {}
+        self._last_refresh: datetime | None = None
+        self._last_error: str | None = None
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def refresh(self) -> None:
+        """Pull latest values, record them into history, rebuild the view."""
+        ts = datetime.now(timezone.utc)
+        try:
+            values = self.live_source.read()
+        except Exception as exc:  # a flaky source must not crash the loop
+            with self._lock:
+                self._last_error = f"live source: {exc}"
+            return
+        store = MeasurementStore.from_plain_dict(values)
+        self.history_provider.record(values, ts)
+        view = build_cockpit_view(self.site, store, pressure_hpa=self.pressure_hpa).to_dict()
+        with self._lock:
+            self._store = store
+            self._view = view
+            self._last_refresh = ts
+            self._last_error = None
+
+    def start(self) -> None:
+        self.refresh()
+
+        def _loop() -> None:
+            while not self._stop.wait(self.refresh_seconds):
+                self.refresh()
+
+        self._thread = threading.Thread(target=_loop, name="cockpit-refresh", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def cockpit_view(self) -> dict[str, object]:
+        with self._lock:
+            return dict(self._view)
+
+    def history(self, series: list[str] | None, window: str) -> dict[str, object]:
+        data = self.history_provider.history(series, window)
+        return {
+            "window": window,
+            "series": {key: [sample.to_dict() for sample in samples] for key, samples in data.items()},
+        }
+
+    def health(self) -> dict[str, object]:
+        with self._lock:
+            return {
+                "ok": self._last_error is None and bool(self._view),
+                "last_refresh": self._last_refresh.isoformat() if self._last_refresh else None,
+                "last_error": self._last_error,
+                "live_source": type(self.live_source).__name__,
+                "history_provider": type(self.history_provider).__name__,
+                "spaces": len(self.site.spaces),
+            }
 
 
-def _make_handler(site_path: Path, values_path: Path, pressure_hpa: float):
+def _make_handler(service: CockpitService):
     class CockpitHandler(BaseHTTPRequestHandler):
         server_version = "DonaCockpit/1.0"
 
@@ -52,6 +134,10 @@ def _make_handler(site_path: Path, values_path: Path, pressure_hpa: float):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
+        def _send_json(self, payload: object, status: int = 200) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._send(status, body, "application/json; charset=utf-8")
+
         def _send_file(self, path: Path) -> None:
             if not path.is_file():
                 self._send(404, b"Not found", "text/plain; charset=utf-8")
@@ -62,15 +148,20 @@ def _make_handler(site_path: Path, values_path: Path, pressure_hpa: float):
             self._send(200, path.read_bytes(), content_type)
 
         def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
-            route = self.path.split("?", 1)[0]
+            parsed = urlparse(self.path)
+            route = parsed.path
+            query = parse_qs(parsed.query)
             if route in ("/", "/index.html"):
                 self._send_file(WEB_DIR / "index.html")
             elif route == "/api/cockpit":
-                try:
-                    self._send(200, _cockpit_payload(site_path, values_path, pressure_hpa), "application/json; charset=utf-8")
-                except Exception as exc:  # surfaced to the page, not the terminal only
-                    body = json.dumps({"error": str(exc)}, ensure_ascii=False).encode("utf-8")
-                    self._send(500, body, "application/json; charset=utf-8")
+                self._send_json(service.cockpit_view())
+            elif route == "/api/history":
+                window = (query.get("window") or ["12h"])[0]
+                series_param = (query.get("series") or [""])[0]
+                series = [s for s in series_param.split(",") if s] or None
+                self._send_json(service.history(series, window))
+            elif route == "/api/health":
+                self._send_json(service.health())
             elif route.startswith("/static/") or route.startswith("/local/dona-psychro/"):
                 # Both prefixes map to the panel asset dir: /static/ is the portable
                 # convention, /local/dona-psychro/ is the path the panel hardcodes for
@@ -89,15 +180,49 @@ def _make_handler(site_path: Path, values_path: Path, pressure_hpa: float):
     return CockpitHandler
 
 
-def serve(site_path: Path, values_path: Path, host: str = "127.0.0.1", port: int = 8770, pressure_hpa: float = 1013.25) -> None:
+def build_service(
+    site_path: Path,
+    values_path: Path,
+    pressure_hpa: float = 1013.25,
+    history: str = "auto",
+    refresh_seconds: float = 5.0,
+) -> CockpitService:
+    """Assemble a CockpitService from config + chosen source/provider.
+
+    For now the live source is the values file; `history` selects the provider
+    ('memory' is the dependency-free default; 'influx'/'auto' are wired in the
+    Influx phase). The CLI/serve entry point is the only caller.
+    """
+    site = load_site_config(site_path)
+    live_source: LiveSource = FileLiveSource(values_path)
+    history_provider: HistoryProvider = _select_history_provider(site, history)
+    return CockpitService(site, live_source, history_provider, pressure_hpa=pressure_hpa, refresh_seconds=refresh_seconds)
+
+
+def _select_history_provider(site: SiteConfig, history: str) -> HistoryProvider:
+    # 'influx'/'auto' gain an InfluxHistoryProvider in the next phase; until then
+    # everything falls back to the in-memory ring buffer.
+    return MemoryHistoryProvider()
+
+
+def serve(
+    site_path: Path,
+    values_path: Path,
+    host: str = "127.0.0.1",
+    port: int = 8770,
+    pressure_hpa: float = 1013.25,
+    history: str = "auto",
+) -> None:
     """Run the portable cockpit server until interrupted."""
-    handler = _make_handler(site_path, values_path, pressure_hpa)
-    httpd = ThreadingHTTPServer((host, port), handler)
-    print(f"Dona cockpit portable sur http://{host}:{port}/  (site={site_path}, values={values_path})")
+    service = build_service(site_path, values_path, pressure_hpa=pressure_hpa, history=history)
+    service.start()
+    httpd = ThreadingHTTPServer((host, port), _make_handler(service))
+    print(f"Dona cockpit portable sur http://{host}:{port}/  (site={site_path}, values={values_path}, history={history})")
     print("Ctrl+C pour arreter.")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nArret du serveur cockpit.")
     finally:
+        service.stop()
         httpd.server_close()

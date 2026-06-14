@@ -106,8 +106,12 @@ dona-bioclimatic serve --site config/site_house.yaml --values examples/latest_va
 Routes servies par [server.py](src/dona_bioclimatic/server.py) :
 
 - `GET /` → [web/index.html](web/index.html), page hôte qui interroge l'API toutes les 5 s et alimente le panel via sa propriété `cockpit` ;
-- `GET /api/cockpit` → `CockpitView` JSON, **reconstruit à chaque requête** depuis le YAML + le fichier de valeurs (éditer `--values` se reflète au prochain rafraîchissement) ;
+- `GET /api/cockpit` → `CockpitView` JSON (dernier rafraîchissement du service) ;
+- `GET /api/history[?window=12h&series=living.temperature,living.humidity]` → séries d'historique normalisées `{ window, series: { "<espace>.<métrique>": [{ ts, value }] } }` ;
+- `GET /api/health` → état du service (source live, fournisseur d'historique, dernier rafraîchissement) ;
 - `GET /static/…` et `GET /local/dona-psychro/…` → assets du panel (JS + Plotly).
+
+Un unique `CockpitService` ([server.py](src/dona_bioclimatic/server.py)) possède le `MeasurementStore` normalisé : une boucle de fond tire les valeurs d'une `LiveSource`, les enregistre dans un `HistoryProvider` et reconstruit le `CockpitView`. Chaque backend (fichier, MQTT, InfluxDB…) se réduit à ces deux abstractions ([sources.py](src/dona_bioclimatic/sources.py)) — `MemoryHistoryProvider` (tampon circulaire) est le repli universel sans dépendance. Choix du backend d'historique : `--history auto|memory|influx`. En mode portable le panel tire ses traînées de `/api/history`.
 
 En mode portable, le panel affiche **le score opérationnel Python** (champ `score` de chaque point, et `global_score` dans l'en-tête) ; il désactive les chemins propres à Home Assistant (registre d'entités, WebSocket d'historique, commandes ventilateur). Côté JS, l'entrée est la propriété `cockpit` du composant (`set cockpit(view)`), pendante de `set hass(...)`. C'est la première étape concrète du §5 (unifier le score Python/JS) et du §7 (panel servi hors Home Assistant).
 
