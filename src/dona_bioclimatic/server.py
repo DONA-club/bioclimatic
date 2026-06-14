@@ -70,17 +70,21 @@ class CockpitService:
         self._subscribers_lock = threading.Lock()
 
     def refresh(self) -> None:
-        """Pull latest values, record them into history, rebuild the view."""
+        """Pull latest values, record them into history, rebuild the view.
+
+        Resilient by design: a flaky source or a transient build error records
+        last_error and keeps the last good view rather than crashing the loop.
+        """
         ts = datetime.now(timezone.utc)
         try:
             values = self.live_source.read()
-        except Exception as exc:  # a flaky source must not crash the loop
+            store = MeasurementStore.from_plain_dict(values)
+            self.history_provider.record(values, ts)
+            view = build_cockpit_view(self.site, store, pressure_hpa=self.pressure_hpa).to_dict()
+        except Exception as exc:  # source or build failure must not kill the service
             with self._lock:
-                self._last_error = f"live source: {exc}"
+                self._last_error = str(exc)
             return
-        store = MeasurementStore.from_plain_dict(values)
-        self.history_provider.record(values, ts)
-        view = build_cockpit_view(self.site, store, pressure_hpa=self.pressure_hpa).to_dict()
         with self._lock:
             self._store = store
             self._view = view
@@ -117,6 +121,9 @@ class CockpitService:
         return self._stop.is_set()
 
     def start(self) -> None:
+        # Push sources (MQTT) need their network loop running before the first read.
+        if hasattr(self.live_source, "start"):
+            self.live_source.start()
         self.refresh()
 
         def _loop() -> None:
@@ -128,6 +135,8 @@ class CockpitService:
 
     def stop(self) -> None:
         self._stop.set()
+        if hasattr(self.live_source, "stop"):
+            self.live_source.stop()
 
     def cockpit_view(self) -> dict[str, object]:
         with self._lock:
@@ -295,6 +304,12 @@ def _select_live_source(
     values_path: Path | None,
     history_provider: HistoryProvider,
 ) -> LiveSource:
+    if live == "mqtt" or (live == "auto" and site.mqtt is not None and values_path is None and not _influx_token_present(site)):
+        if site.mqtt is None:
+            raise SystemExit("--live mqtt requires an `mqtt:` block in the site config.")
+        from .mqtt import MqttLiveSource
+
+        return MqttLiveSource(site.mqtt)
     use_influx = live == "influx" or (
         live == "auto" and history in ("influx", "auto") and _influx_token_present(site)
     )
@@ -305,7 +320,7 @@ def _select_live_source(
         client = history_provider.client if isinstance(history_provider, InfluxHistoryProvider) else None
         return InfluxLiveSource(site, client=client)
     if values_path is None:
-        raise SystemExit("A --values file is required when the live source is not InfluxDB.")
+        raise SystemExit("A --values file is required when the live source is not InfluxDB or MQTT.")
     return FileLiveSource(values_path)
 
 

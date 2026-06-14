@@ -128,6 +128,20 @@ dona-bioclimatic serve --site config/site_house.yaml --history influx --live inf
 
 `InfluxLiveSource` lit la dernière valeur de chaque capteur mappé, `InfluxHistoryProvider` interroge des plages (`aggregateWindow`) résolues depuis le mapping `<espace>.<métrique>` → `SensorRef` du YAML ([influx.py](src/dona_bioclimatic/influx.py)). Si le backend est injoignable, `/api/health` le signale et `/api/history` renvoie une série vide annotée d'une erreur (le panel ne casse pas).
 
+Live via MQTT (push temps réel ; `paho-mqtt` est un extra optionnel) :
+
+```bash
+pip install -e ".[mqtt]"
+dona-bioclimatic serve --site config/site_house.yaml --live mqtt --history memory
+```
+
+Bloc `mqtt:` dans le YAML (`host`, `port`, `base_topic`, `username`, `password_env`, `tls`). Deux formats de message sont normalisés sous `<base_topic>` ([mqtt.py](src/dona_bioclimatic/mqtt.py)) :
+
+- par métrique : topic `<base>/<espace>/<métrique>`, charge utile numérique → `{<espace>.<métrique>: valeur}` ;
+- état groupé : topic `<base>/<espace>/state`, charge utile JSON `{ "temperature": 21.5, "humidity": 60 }`.
+
+`connect_async` : un broker absent au démarrage ne bloque pas le serveur (reconnexion en arrière-plan). On peut combiner `--live mqtt` (live) avec `--history influx` (historique long) — chaque côté reste un adaptateur indépendant.
+
 En mode portable, le panel affiche **le score opérationnel Python** (champ `score` de chaque point, et `global_score` dans l'en-tête) ; il désactive les chemins propres à Home Assistant (registre d'entités, WebSocket d'historique, commandes ventilateur). Côté JS, l'entrée est la propriété `cockpit` du composant (`set cockpit(view)`), pendante de `set hass(...)`. C'est la première étape concrète du §5 (unifier le score Python/JS) et du §7 (panel servi hors Home Assistant).
 
 ## 4. Configuration (`config/`)

@@ -55,7 +55,7 @@ def main() -> None:
     serve.add_argument("--port", type=int, default=8770)
     serve.add_argument("--pressure", type=float, default=1013.25, help="Atmospheric pressure in hPa")
     serve.add_argument("--history", default="auto", choices=["auto", "memory", "influx"], help="History backend (auto: Influx if a token is configured, else memory)")
-    serve.add_argument("--live", default="auto", choices=["auto", "file", "influx"], help="Live source (auto: Influx when history is Influx, else the --values file)")
+    serve.add_argument("--live", default="auto", choices=["auto", "file", "influx", "mqtt"], help="Live source (auto: Influx when history is Influx, else the --values file; mqtt needs an mqtt: block)")
 
     args = parser.parse_args()
 

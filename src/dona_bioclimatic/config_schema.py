@@ -122,6 +122,37 @@ class InfluxConfig:
 
 
 @dataclass(slots=True)
+class MqttConfig:
+    """Optional MQTT broker for live values (portable mode).
+
+    `base_topic` is the prefix Dona subscribes to (`<base>/#`). Two payload
+    shapes are accepted under it: per-metric `<base>/<space>/<metric>` with a
+    numeric payload, and `<base>/<space>/state` with a JSON object of metrics.
+    The password, if any, lives in an env var (never in the file).
+    """
+
+    host: str = "127.0.0.1"
+    port: int = 1883
+    base_topic: str = "dona"
+    username: str | None = None
+    password_env: str | None = None
+    tls: bool = False
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any] | None) -> "MqttConfig | None":
+        if not payload:
+            return None
+        return cls(
+            host=str(payload.get("host", "127.0.0.1")),
+            port=int(payload.get("port", 1883)),
+            base_topic=str(payload.get("base_topic", "dona")).rstrip("/"),
+            username=payload.get("username"),
+            password_env=payload.get("password_env"),
+            tls=bool(payload.get("tls", False)),
+        )
+
+
+@dataclass(slots=True)
 class SiteConfig:
     schema_version: int
     site_key: str
@@ -132,6 +163,7 @@ class SiteConfig:
     actuators: dict[str, ActuatorConfig]
     influx: InfluxConfig
     pressure_metric: str | None = None
+    mqtt: MqttConfig | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "SiteConfig":
@@ -147,6 +179,7 @@ class SiteConfig:
             actuators=actuators,
             influx=InfluxConfig.from_dict(payload.get("influx")),
             pressure_metric=payload.get("pressure_metric"),
+            mqtt=MqttConfig.from_dict(payload.get("mqtt")),
         )
 
 
