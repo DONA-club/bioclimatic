@@ -1171,6 +1171,70 @@ class DonaPsychroPanel extends HTMLElement {
     return this._hass;
   }
 
+  // Portable bridge: feed the panel a CockpitView produced by the Python engine
+  // (build_cockpit_view) instead of Home Assistant entities. Setting this puts
+  // the panel in "portable" mode — it renders from the view's points/scores and
+  // skips Home-Assistant-only paths (entity registry, history WebSocket, fan
+  // command services). See src/dona_bioclimatic/server.py.
+  set cockpit(view) {
+    if (!view || !Array.isArray(view.points)) return;
+    this._portable = true;
+    this.ingestCockpit(view);
+    if (this._plotlyReady) this.plot();
+  }
+
+  get cockpit() {
+    return this._cockpit;
+  }
+
+  // Palette reused for portable points (Home Assistant mode carries its own
+  // per-room colors in CONFIG; the CockpitView does not).
+  portableColor(index) {
+    const palette = ["#60a5fa", "#34d399", "#f59e0b", "#a78bfa", "#22d3ee", "#fb7185", "#f472b6", "#fbbf24", "#4ade80"];
+    return palette[index % palette.length];
+  }
+
+  ingestCockpit(view) {
+    this._cockpit = view;
+    if (Number.isFinite(view.pressure_hpa)) this.state.pressure = view.pressure_hpa;
+    const labels = view.group_labels || {};
+    const existingColors = new Map(this.rooms.map(room => [room.id, room.color]));
+    let colorIndex = 0;
+    this.rooms = (view.points || []).map(point => {
+      const outdoor = point.kind === "exterior";
+      const w = Number.isFinite(point.humidity_ratio_g_kg)
+        ? point.humidity_ratio_g_kg
+        : mixing(point.temp_c, point.rh_pct, this.state.pressure);
+      const updated = point.updated_at ? new Date(point.updated_at) : null;
+      return {
+        id: point.key,
+        name: point.label,
+        floor: outdoor ? "Extérieur" : (labels[point.group] || point.group || "Intérieur"),
+        outdoor,
+        color: existingColors.get(point.key) || this.portableColor(colorIndex++),
+        temp: null,
+        rh: null,
+        t: point.temp_c,
+        rhValue: point.rh_pct,
+        w,
+        history: [],
+        pyScore: Number.isFinite(point.score) ? point.score : null,
+        updatedLabel: updated && Number.isFinite(updated.getTime())
+          ? updated.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+          : "live"
+      };
+    });
+    this.state.outdoorSelected = new Set(this.rooms.filter(room => room.outdoor).map(room => room.id));
+    if (!this.rooms.some(room => room.id === this.state.selected)) {
+      const firstInterior = this.rooms.find(room => !room.outdoor);
+      if (firstInterior) this.state.selected = firstInterior.id;
+    }
+    this.comfortBasis = null;
+    this._globalScore = Number.isFinite(view.global_score) ? view.global_score : null;
+    this.shadowRoot.querySelectorAll(".live-label").forEach(label => { label.textContent = "Source portable"; });
+    this.$("label-pressure").textContent = `${this.state.pressure.toFixed(1)} hPa`;
+  }
+
   set panel(panel) {
     this._panel = panel;
     const hours = Number(panel?.config?.history_hours);
@@ -1483,6 +1547,15 @@ class DonaPsychroPanel extends HTMLElement {
     if (!comfortPoly) return distanceScore;
     const inside = polygonContains(comfortPoly, room);
     return inside ? distanceScore : Math.min(64, distanceScore * .72);
+  }
+
+  // Score shown in the room list / side panel. In portable mode the panel is fed
+  // a CockpitView whose points already carry the Python operational score; that
+  // value is authoritative and preferred. In Home Assistant mode (no pyScore) it
+  // falls back to the JS geometric score. This is the single display path so the
+  // two engines never show two different numbers (README §5).
+  displayScore(room, model, comfortPoly = null) {
+    return Number.isFinite(room.pyScore) ? Math.round(room.pyScore) : Math.round(this.score(room, model, comfortPoly));
   }
 
   // Locates a room inside the 4 ISO comfort rings (see COMFORT_RING_FACTORS),
@@ -2407,7 +2480,7 @@ class DonaPsychroPanel extends HTMLElement {
     const comfortPoly = this.comfortPolygon(model);
     const entries = this.rooms
       .filter(room => !room.outdoor && Number.isFinite(room.t) && Number.isFinite(room.rhValue))
-      .map(room => ({ room, score: Math.round(this.score(room, model, comfortPoly)) }))
+      .map(room => ({ room, score: this.displayScore(room, model, comfortPoly) }))
       .sort((a, b) => floorSortKey(a.room.floor) - floorSortKey(b.room.floor) || String(a.room.floor || "").localeCompare(String(b.room.floor || "")) || b.score - a.score);
     const groups = new Map();
     entries.forEach(entry => {
@@ -2477,7 +2550,7 @@ class DonaPsychroPanel extends HTMLElement {
     const room = this.selectedRoom();
     const [title, detail] = this.actionFor(room, patio, model);
     const comfortPoly = this.comfortPolygon(model);
-    const selectedScore = Math.round(this.score(room, model, comfortPoly));
+    const selectedScore = this.displayScore(room, model, comfortPoly);
     this.$("selected-title").textContent = room.name;
     this.$("selected-subtitle").textContent = room.outdoor
       ? "référence air extérieur"
@@ -2491,7 +2564,12 @@ class DonaPsychroPanel extends HTMLElement {
     this.$("action-title").textContent = title;
     this.$("action-detail").textContent = detail;
     const occupied = this.rooms.filter(r => !r.outdoor && Number.isFinite(r.w));
-    const avg = occupied.reduce((acc, r) => acc + this.score(r, model, comfortPoly), 0) / Math.max(1, occupied.length);
+    // Prefer the Python engine's global score in portable mode; otherwise average
+    // the per-room display scores (which themselves prefer the Python score when
+    // present) so the header never contradicts the room badges.
+    const avg = Number.isFinite(this._globalScore)
+      ? this._globalScore
+      : occupied.reduce((acc, r) => acc + this.displayScore(r, model, comfortPoly), 0) / Math.max(1, occupied.length);
     this.$("global-score").textContent = `Score ${Math.round(avg)}`;
     this.updateComfortTarget(model);
     this.renderFanModel();
@@ -3032,7 +3110,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130011";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130012";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }

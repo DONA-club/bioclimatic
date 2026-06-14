@@ -70,6 +70,14 @@ pip install -e ".[standalone]"
 PYTHONPATH=src python3 -m dona_bioclimatic.cli --help
 ```
 
+> **`--site` attend un fichier YAML** (ex. `config/site_house.yaml`), pas un nom de site, et **`--values` un fichier JSON de mesures** clé `<espace>.<métrique>` (ex. [examples/latest_values.json](examples/latest_values.json)). Exemples :
+>
+> ```bash
+> dona-bioclimatic view     --site config/site_house.yaml --values examples/latest_values.json   # CockpitView JSON
+> dona-bioclimatic snapshot --site config/site_house.yaml --values examples/latest_values.json   # HouseSnapshot JSON
+> dona-bioclimatic assess   examples/sample_snapshot.json                                         # StrategyResult JSON
+> ```
+
 Modules de `src/dona_bioclimatic/` :
 
 | Module | Rôle |
@@ -81,9 +89,27 @@ Modules de `src/dona_bioclimatic/` :
 | `runtime.py` | assemble config YAML + mesures en `CockpitView` JSON |
 | `influx.py` | client InfluxDB v2 côté serveur (lecture seule), aide au mapping |
 | `config_schema.py` | schéma des fichiers YAML maison/système/actionneurs |
-| `cli.py` | sous-commandes : `assess`, `build-cockpit`, `init-config`, `inspect-influx` |
+| `cli.py` | sous-commandes : `assess`, `view`, `snapshot`, `serve`, `init-config`, `inspect-influx` |
+| `server.py` | pont portable : sert le panel et expose le `CockpitView` en JSON (`serve`) |
 
 Le Python ne dépend ni de Home Assistant ni du navigateur : aucun token n'y transite, tout reste côté serveur (voir `config/site_house.yaml`, champ `influx.token_env`).
+
+### Pont « CockpitView → panel » (mode portable)
+
+Le noyau Python ne dessine rien : il produit un `CockpitView` (JSON). La **visualisation** est le panel JS — le même qu'en Home Assistant. La sous-commande `serve` fait le pont : elle sert le panel **et** expose le `CockpitView`, et le panel se rend à partir de cette vue au lieu des entités Home Assistant.
+
+```bash
+dona-bioclimatic serve --site config/site_house.yaml --values examples/latest_values.json
+# puis ouvrir http://127.0.0.1:8770/
+```
+
+Routes servies par [server.py](src/dona_bioclimatic/server.py) :
+
+- `GET /` → [web/index.html](web/index.html), page hôte qui interroge l'API toutes les 5 s et alimente le panel via sa propriété `cockpit` ;
+- `GET /api/cockpit` → `CockpitView` JSON, **reconstruit à chaque requête** depuis le YAML + le fichier de valeurs (éditer `--values` se reflète au prochain rafraîchissement) ;
+- `GET /static/…` et `GET /local/dona-psychro/…` → assets du panel (JS + Plotly).
+
+En mode portable, le panel affiche **le score opérationnel Python** (champ `score` de chaque point, et `global_score` dans l'en-tête) ; il désactive les chemins propres à Home Assistant (registre d'entités, WebSocket d'historique, commandes ventilateur). Côté JS, l'entrée est la propriété `cockpit` du composant (`set cockpit(view)`), pendante de `set hass(...)`. C'est la première étape concrète du §5 (unifier le score Python/JS) et du §7 (panel servi hors Home Assistant).
 
 ## 4. Configuration (`config/`)
 
@@ -182,7 +208,7 @@ En mode portable, ce calcul migrera côté serveur (API historique/InfluxDB), su
 | Lecture InfluxDB v2 côté serveur | ✅ fonctionnel (`influx.py`) |
 | Connecteur MQTT (valeurs live) | ⏳ à implémenter |
 | API historique (séries longues) | ⏳ à implémenter |
-| Panel JS servi hors Home Assistant | ⏳ à adapter (le harnais `dev/` est la première étape) |
+| Panel JS servi hors Home Assistant | 🟡 pont `serve` fonctionnel (`CockpitView → panel`, §3) ; reste l'historique/MQTT live |
 
 ## Tests
 
@@ -197,6 +223,7 @@ node --check homeassistant/www/dona-psychro/dona-psychro-panel.js
 - **Corrigé** : la référence extérieure Tpma (7 jours pondérés) retombait systématiquement sur le repli instantané. `weightedOutdoorComfortBasis` appliquait `Number(point.ts)` à un timestamp ISO (chaîne), ce qui renvoyait `NaN` et vidait tous les buckets journaliers. Remplacé par `new Date(point.ts).getTime()`. Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130006`).
 - **Corrigé** : deux pièces de l'étage 2 étaient invisibles dans le panel car `CONFIG` référençait des entités qui n'existent plus côté Home Assistant (`sensor.climat_bureau_*`, `sensor.climat_chambre_2_*`). Les capteurs réels avaient été renommés en `sensor.climat_bureau_sacha_*` et `sensor.climat_chambre_juliana_*` (y compris tout le modèle ventilateur/commande de "Bureau"). `CONFIG` mis à jour (id/areaId/entités) pour "Bureau (Sacha)" et "Chambre Juliana". Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130007`).
 - **Ajouté** : harnais de développement (`dev/`) pour prévisualiser et tester le panel sans Home Assistant — base réutilisable pour le mode portable.
+- **Ajouté (pont CockpitView → panel)** : sous-commande `dona-bioclimatic serve` ([server.py](src/dona_bioclimatic/server.py)) qui sert le panel et expose `GET /api/cockpit` (reconstruit à chaque requête depuis le YAML + le fichier de valeurs). Côté panel, nouvelle propriété `cockpit` (`set cockpit(view)`, pendante de `set hass`) : en mode portable le composant se rend à partir du `CockpitView` (points, étages via `group_labels`, pression) et **affiche le score opérationnel Python** par pièce et en global (helper `displayScore`, en-tête aligné), les chemins propres à Home Assistant (registre, historique WS, commandes ventilateur) étant désactivés. Page hôte [web/index.html](web/index.html) qui rafraîchit toutes les 5 s. Vérifié de bout en bout (serveur → API → panel) ; `CockpitView` enrichi d'un champ `group_labels` (additif). Première brique concrète du §5 (score unifié) et du §7 (panel hors HA). Panel déployé sur le Home Assistant live (`dona-psychro-panel-v202606130012`).
 - **Vérifié + fiabilisé (commande ventilateurs)** : audit complet de la chaîne de commande sur le Home Assistant live (entités `input_number.consigne_*`, scripts `regler_ventilateur_*` / `dona_register_fan_command_intent`, automations d'application et helpers de suivi) — tout est présent, activé et sans erreur côté serveur (les deux ventilateurs répondent). Le risque réel était côté panel : `flushFanCommand` enchaînait `input_number.set_value` **après** le script de journalisation d'intention ; si cet appel de script était rejeté (ce que le frontend HA fait quand le script échoue en interne), la vraie commande n'était jamais envoyée. Découplé : la commande `set_value` part désormais systématiquement, la journalisation d'intention devient best-effort et ne peut plus bloquer la commande.
 - **Ajouté** : unité explicite `kJ/kg` sur la valeur d'enthalpie de l'air humide.
 - **Modifié (traînées)** : suppression des gros marqueurs translucides de survol de zone (les « pastilles » floues multicolores posées sur les bordures/angles des zones de Givoni — peu lisibles) ; les info-bulles de zone restent disponibles via l'overlay de survol. Restauration de la **trajectoire du centre de la zone de confort** (dérive de la zone de Givoni), désormais bornée à la **période de traces historiques sélectionnée** (ex. 12 h) au lieu des 7 jours pleins.

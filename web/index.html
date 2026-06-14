@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dona Cockpit — portable</title>
+<style>
+  html, body { margin: 0; min-height: 100%; background: #081016; }
+  #app { display: block; min-height: 100vh; }
+  #boot { color: #9fb2ba; font: 14px system-ui, sans-serif; padding: 24px; }
+</style>
+</head>
+<body>
+<div id="app"><div id="boot">Chargement du cockpit portable…</div></div>
+<!-- Same panel as Home Assistant, served by the Python bridge and fed the
+     CockpitView from /api/cockpit instead of Home Assistant entities. -->
+<script src="/static/dona-psychro-panel.js"></script>
+<script>
+  const POLL_MS = 5000;
+  let panelEl = null;
+
+  async function fetchCockpit() {
+    const response = await fetch("/api/cockpit", { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const view = await response.json();
+    if (view.error) throw new Error(view.error);
+    return view;
+  }
+
+  function mount(view) {
+    const tagName = window.DonaPsychroPanel?.element;
+    if (!tagName) { window.setTimeout(() => mount(view), 30); return; }
+    const app = document.getElementById("app");
+    app.innerHTML = "";
+    panelEl = document.createElement(tagName);
+    app.appendChild(panelEl);
+    panelEl.cockpit = view;
+  }
+
+  async function tick() {
+    try {
+      const view = await fetchCockpit();
+      if (!panelEl) mount(view);
+      else panelEl.cockpit = view;
+    } catch (error) {
+      const boot = document.getElementById("boot");
+      if (boot) boot.textContent = `Cockpit indisponible : ${error.message}`;
+      console.warn("[dona portable]", error);
+    } finally {
+      window.setTimeout(tick, POLL_MS);
+    }
+  }
+  tick();
+</script>
+</body>
+</html>
