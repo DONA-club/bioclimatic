@@ -149,6 +149,26 @@ class CockpitService:
             "series": {key: [sample.to_dict() for sample in samples] for key, samples in data.items()},
         }
 
+    def connectivity(self) -> dict[str, object]:
+        """Resolved connectivity for the panel's connectivity tabs (no secrets)."""
+        site = self.site
+        with self._lock:
+            series = sorted(self._store.values.keys())
+        return {
+            "live_source": type(self.live_source).__name__,
+            "history_provider": type(self.history_provider).__name__,
+            "pressure_hpa": self.pressure_hpa,
+            "refresh_seconds": self.refresh_seconds,
+            "mqtt": (
+                {"host": site.mqtt.host, "port": site.mqtt.port, "base_topic": site.mqtt.base_topic}
+                if site.mqtt
+                else None
+            ),
+            "influx": ({"url": site.influx.url, "bucket": site.influx.bucket} if site.influx else None),
+            "series": series,
+            "health": self.health(),
+        }
+
     def health(self) -> dict[str, object]:
         with self._lock:
             return {
@@ -207,6 +227,8 @@ def _make_handler(service: CockpitService):
                 self._serve_stream()
             elif route == "/api/health":
                 self._send_json(service.health())
+            elif route == "/api/connectivity":
+                self._send_json(service.connectivity())
             elif route.startswith("/static/") or route.startswith("/local/dona-psychro/"):
                 # Both prefixes map to the panel asset dir: /static/ is the portable
                 # convention, /local/dona-psychro/ is the path the panel hardcodes for
