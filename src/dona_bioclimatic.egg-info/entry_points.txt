@@ -1,0 +1,2 @@
+[console_scripts]
+dona-bioclimatic = dona_bioclimatic.cli:main
