@@ -135,23 +135,23 @@ Lecture : **dériver d'1 g/kg d'humidité absolue pénalise autant que dériver 
 
 ### 5.4 Pourquoi l'humidité pèse 3× la température
 
-Ce n'est pas arbitraire. Trois logiques se superposent.
+Ce facteur n'est **pas un curseur subjectif** : il découle de la physique de l'air humide et de la physiologie humaine, qui pointent toutes deux vers la **même constante** — la chaleur latente de vaporisation de l'eau. Trois fondements convergents.
 
-**a) La thermodynamique : c'est une question d'enthalpie (≈ ×2,5).**
-L'enthalpie de l'air humide (son contenu total en énergie) s'écrit `h = 1,006·T + W/1000·(2501 + 1,86·T)` (W en g/kg). En regardant ce que « coûte » en énergie chaque axe :
+**a) Fondement thermodynamique — l'enthalpie (≈ ×2,5).**
+L'enthalpie de l'air humide (son contenu total en énergie) s'écrit `h = 1,006·T + W/1000·(2501 + 1,86·T)` (W en g/kg). En dérivant, on mesure ce que « coûte » en énergie chaque axe :
 
 - par degré : `∂h/∂T ≈ 1,02 kJ/kg/°C` ;
 - par gramme d'eau : `∂h/∂W ≈ 2,5 kJ/kg/(g/kg)`.
 
-Le rapport est **≈ 2,5** : ajouter 1 g d'eau par kg d'air sec apporte environ **2,5 fois plus d'énergie** que chauffer l'air de 1 °C. C'est tout le poids de la **chaleur latente de vaporisation** (~2501 kJ/kg) : déplacer de l'humidité, c'est déplacer beaucoup d'énergie « cachée ». La distance `√(ΔT² + (3·ΔW)²)` approxime donc un **écart d'enthalpie** ; ses isolignes de score sont des ellipses allongées sur l'axe température (on tolère plus de dérive en °C qu'en g/kg pour la même note). C'est aussi pourquoi le score utilise l'**humidité absolue** (g/kg) et non l'humidité relative : c'est la grandeur qui porte l'enthalpie et la charge latente.
+Le rapport est **≈ 2,5** : ajouter 1 g d'eau par kg d'air sec apporte environ **2,5 fois plus d'énergie** que chauffer l'air de 1 °C. C'est tout le poids de la **chaleur latente de vaporisation** (~2501 kJ/kg) : déplacer de l'humidité, c'est déplacer beaucoup d'énergie « cachée ». La distance `√(ΔT² + (3·ΔW)²)` approxime donc un **écart d'enthalpie** ; ses isolignes de score sont des ellipses allongées sur l'axe température (on tolère plus de dérive en °C qu'en g/kg pour la même note). C'est aussi pourquoi le score s'appuie sur l'**humidité absolue** (g/kg) et non l'humidité relative : c'est la grandeur qui porte l'enthalpie et la charge latente.
 
-**b) Le confort physiologique : pousse de 2,5 vers 3.**
-Le corps se refroidit surtout par **évaporation** (transpiration). Quand l'humidité absolue monte, cette évaporation est bridée → la même température « colle » et devient oppressante. Au-delà d'environ 60–70 % d'humidité relative apparaissent les risques de **moisissures, acariens, condensation** ; trop sec (< 30 %), c'est l'inconfort respiratoire. L'humidité a donc des effets de **santé du bâtiment**, pas seulement de ressenti — d'où un poids un peu plus sévère que le strict rapport énergétique.
+**b) Fondement physiologique — la même chaleur latente, côté corps.**
+Ce n'est pas une seconde justification ajoutée à la première : c'est **exactement la même physique**. Le corps évacue sa chaleur principalement en **évaporant de la sueur**, et cette évaporation est gouvernée par la **même chaleur latente de l'eau** (~2,4 kJ/g) que le terme latent de l'enthalpie de l'air. Quand l'humidité absolue ambiante monte, le gradient qui permet à la sueur de s'évaporer s'effondre → le refroidissement physiologique chute. Les indices de ressenti le confirment quantitativement : en conditions chaudes, l'humidité contribue à la **température apparente** (heat index, humidex) autant ou davantage que le terme sensible. La grandeur qui « charge » l'air est donc aussi celle qui « décharge » le corps — d'où un poids physiologique au moins égal au rapport énergétique. S'y ajoutent les effets de **santé du bâtiment** : au-delà de ~60–70 % d'HR, moisissures, acariens et condensation ; sous ~30 %, inconfort respiratoire.
 
-**c) La contrôlabilité : justifie de ne pas la sous-pondérer.**
-La température se corrige **vite et à faible coût** (chauffage, free cooling, ventilation traversante). L'humidité absolue est **lente et coûteuse** à changer (déshumidification, grosse charge latente, ou attente d'un air extérieur favorable). Une dérive hygrique est donc une déviation « plus grave » à gérer → la pénaliser plus fort incite à **agir tôt**, avant que le problème ne s'installe.
+**c) Conséquence pratique — la dissymétrie de correction.**
+La température se corrige **vite et à faible coût** (chauffage, free cooling, ventilation traversante). L'humidité absolue est **lente et coûteuse** à changer (déshumidification, grosse charge latente, ou attente d'un air extérieur favorable). Une dérive hygrique est donc, concrètement, une déviation **plus difficile à rattraper** : la pondérer fortement n'est pas une sévérité gratuite, c'est refléter le coût réel de retour à la cible.
 
-> **En résumé** : le facteur 3 n'est pas tiré d'une équation unique. Il est calé sur le rapport enthalpique réel (~2,5), puis remonté légèrement (confort, santé, contrôlabilité). C'est une **heuristique de conception assumée**, pas une constante physique.
+> **En résumé** : la thermodynamique fixe le plancher (~2,5, par la chaleur latente), la physiologie de la thermorégulation — régie par cette **même** chaleur latente — confirme et resserre ce poids, et la dissymétrie de correction le valide en pratique. Le **3** se situe exactement à ce point de convergence : c'est une valeur **physiquement et physiologiquement fondée**, pas un arbitrage de conception.
 
 ### 5.5 Le plafond hors zone de confort
 

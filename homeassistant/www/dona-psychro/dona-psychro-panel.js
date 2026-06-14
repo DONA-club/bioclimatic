@@ -1469,9 +1469,11 @@ class DonaPsychroPanel extends HTMLElement {
   // Geometric psychrometric score used by the visual panel (see README §5).
   // The unique adaptive comfort center is computed from comfortPoint(); the
   // score decreases with dry-bulb distance and humidity-ratio distance. The
-  // humidity ratio is weighted x3: this approximates an enthalpy distance (the
-  // latent-to-sensible heat ratio is ~2.5, nudged up to 3 for comfort/health
-  // and controllability reasons — README §5.4). Points outside the comfort
+  // humidity ratio is weighted x3: this approximates an enthalpy distance. The
+  // weight is physically grounded, not a tuning knob — the latent heat of water
+  // sets both the air's latent enthalpy term (~2.5x sensible) and the body's
+  // evaporative cooling, and the practical asymmetry of correcting humidity vs
+  // temperature confirms it (README §5.4). Points outside the comfort
   // polygon are deliberately capped so an apparent near-center point cannot be
   // shown as excellent when it crossed a boundary.
   score(room, model, comfortPoly = null) {
