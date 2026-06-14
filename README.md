@@ -239,9 +239,23 @@ En mode portable, ce calcul migrera côté serveur (API historique/InfluxDB), su
 | --- | --- |
 | Noyau Python (psychrométrie, stratégie, scores, CLI) | ✅ fonctionnel, testé |
 | Lecture InfluxDB v2 côté serveur | ✅ fonctionnel (`influx.py`) |
-| Connecteur MQTT (valeurs live) | ⏳ à implémenter |
-| API historique (séries longues) | ⏳ à implémenter |
-| Panel JS servi hors Home Assistant | 🟡 pont `serve` fonctionnel (`CockpitView → panel`, §3) ; reste l'historique/MQTT live |
+| Connecteur MQTT (valeurs live) | ✅ `MqttLiveSource` (extra `mqtt`), normalisation des topics (§3) |
+| API historique (séries longues) | ✅ `GET /api/history` + `InfluxHistoryProvider` / `MemoryHistoryProvider` (§3) |
+| Live temps réel vers le panel | ✅ `GET /api/stream` (SSE), repli polling (§3) |
+| Panel JS servi hors Home Assistant | ✅ `serve` : live + historique + panneau de connectivité à onglets |
+
+### Parité Home Assistant / portable
+
+Les deux modes rendent **le même panel** sur **le même contrat** :
+
+| | Mode Home Assistant | Mode portable (`serve`) |
+| --- | --- | --- |
+| Live | `hass.states` (WebSocket HA) | `GET /api/stream` (SSE) → propriété `cockpit` |
+| Historique | `history/history_during_period` (Recorder) | `GET /api/history` (Influx / mémoire) |
+| Données | entités HA → modèle interne | `CockpitView` + séries `<espace>.<métrique>` |
+| Secrets | dans Home Assistant | côté serveur uniquement |
+
+Le transport diffère, la forme des données non : `CockpitView` et les séries d'historique sont identiques. Le panneau « Connectivité » (icône d'état du bandeau) reflète le transport réel dans chaque mode.
 
 ## Tests
 
@@ -265,10 +279,11 @@ node --check homeassistant/www/dona-psychro/dona-psychro-panel.js
 - **Ajouté (cible de confort)** : pastille discrète « ◎ Cible T · HA · HR » dans la box du graphique, donnant le centre de gravité de la zone de confort de Givoni à la pression mesurée (température sèche, humidité absolue, humidité relative). Au survol (et sur le badge « Score » du bandeau), une info-bulle explique le calcul du score : une pièce exactement sur ce point vaut 100/100 ; le score baisse de 12,5 points par unité de distance pondérée √(ΔT² + (3·ΔHA)²), l'humidité absolue pesant 3× la température, avec plafonnement hors zone de confort. Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130011`).
 - **Ajouté** : la zone de confort Givoni est désormais subdivisée en 4 anneaux ISO emboîtés (4/4 au centre, le plus confortable, jusqu'à 1/4 sur la bordure du polygone, à risque de sortie de zone). Chaque pièce en confort affiche son anneau (ex. "confort 3/4") dans son sous-titre et sa carte. Un disque "résilience" (zone proche du centre, anneau 4/4) est tracé sous forme de halo flou translucide à la place de l'ancienne traînée "dérive zone confort" (peu lisible et retirée). Au survol du score d'une pièce ou de son point sur le graphique, une infobulle détaille le calcul pondéré du score (écarts température/humidité, poids x1/x3, anneau ISO, résilience). Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130008`).
 - **Corrigé/Ajouté** : le disque de résilience est désormais un unique halo translucide (au lieu de 3 calques superposés). Les marqueurs invisibles de survol de zone (`Zone de confort adaptatif` / `Ventilation naturelle` / `Ventilation nocturne`, ~500 cercles de taille 18px à opacité 0.01) créaient des "traînées" floues colorées visibles sur les bordures de zone (visibles dans l'inspecteur HTML comme de nombreux `path.point`) : opacité passée à 0, le survol/tooltip de zone reste fonctionnel. À la sélection d'une pièce, deux lignes de repère fines et pointillées (verticale + horizontale) traversent tout le graphique au niveau du point sélectionné pour faciliter la comparaison visuelle avec les autres pièces. Corrigé un bug qui rendait le graphique systématiquement en mode "compact" (sélecteur `chart-wrap` invalide) : sur desktop, les marges/polices passent désormais en mode complet, ce qui place correctement les valeurs de l'axe d'humidité absolue à l'extérieur de la zone graphique, à quelques pixels de l'axe (comme pour l'axe de température). Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130009`).
+- **Ajouté (hub de connectivité — MQTT live + API historique)** : un unique `CockpitService` ([server.py](src/dona_bioclimatic/server.py)) normalise n'importe quelle terminaison en clés `<espace>.<métrique>` via deux abstractions ([sources.py](src/dona_bioclimatic/sources.py)) : `LiveSource` (fichier, `InfluxLiveSource`, `MqttLiveSource`) et `HistoryProvider` (`MemoryHistoryProvider` sans dépendance, `InfluxHistoryProvider`). Nouvelles routes `GET /api/history` (séries normalisées), `GET /api/stream` (live SSE), `GET /api/health` et `GET /api/connectivity`. `influx.py` gagne les requêtes de plage (`aggregateWindow`) ; `mqtt.py` ajoute la normalisation des topics (`paho-mqtt` en extra optionnel). Sélection par drapeaux `--history auto|memory|influx` et `--live auto|file|influx|mqtt`. Côté panel : traînées portables tirées de `/api/history`, live via SSE (repli polling), et le modal « Sources de données » devient un **panneau de connectivité à 3 onglets** (Live / Historique / Avancé) avec état réel, boutons de test et contrat YAML. Robustesse : une source ou un backend injoignable n'interrompt pas le service (`/api/health` signale l'erreur, le panel ne casse pas). 23 nouveaux tests. Déployé sur le Home Assistant live (`dona-psychro-panel-v202606150014`).
 - **Prochaines étapes recommandées** :
   1. Compléter `config/site_house.yaml` avec les pièces réelles (le panel JS référence déjà 9 pièces : Salon, Cuisine, Réserve, Salle de bain, Chambre 1/2, Bureau, Living, Patio).
-  2. Unifier le score Python/JS via `CockpitView`.
-  3. Implémenter le connecteur MQTT et l'API historique pour le mode Raspberry Pi.
+  2. Reconfiguration de la connectivité à chaud (POST `/api/connectivity`) depuis le panneau, au lieu des drapeaux/YAML au démarrage.
+  3. Brancher le hub sur l'InfluxDB local réel et un broker MQTT de production (validés ici par tests + dégradation propre, à confirmer en conditions réelles).
 
 ## Publication GitHub
 

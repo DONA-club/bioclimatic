@@ -87,3 +87,32 @@ Les deux mondes doivent converger vers la meme structure :
 - Les entity_id Home Assistant restent dans l'adapter HA.
 - Les pieces, etages/modules, volumes et actionneurs sont decrits en YAML.
 - L'interface affiche des labels generiques et portables.
+
+## Hub de connectivite (implemente)
+
+Le mode portable est servi par un hub unique (`src/dona_bioclimatic/server.py`,
+`CockpitService`) : une boucle de fond tire les valeurs d'une `LiveSource`, les
+enregistre dans un `HistoryProvider`, recompose le `CockpitView` et le pousse aux
+abonnes SSE. Toute terminaison se reduit a ces deux abstractions
+(`src/dona_bioclimatic/sources.py`), donc ajouter un backend = ecrire un
+adaptateur, sans toucher au panel.
+
+```mermaid
+flowchart LR
+  File["Fichier JSON"] --> Hub
+  MQTT["MQTT (MqttLiveSource)"] --> Hub
+  Influx["InfluxDB (Influx*Source)"] --> Hub
+  Hub["CockpitService\nnormalise space.metric"] --> Stream["/api/stream (SSE)"]
+  Hub --> History["/api/history"]
+  Hub --> Cockpit["/api/cockpit"]
+  Stream --> Panel["Panel (set cockpit)"]
+  History --> Panel
+```
+
+Adaptateurs : `LiveSource` = `FileLiveSource` | `InfluxLiveSource` |
+`MqttLiveSource` ; `HistoryProvider` = `MemoryHistoryProvider` (sans dependance) |
+`InfluxHistoryProvider`. Routes : `/api/cockpit`, `/api/stream` (SSE),
+`/api/history`, `/api/health`, `/api/connectivity`.
+
+Cote panel, `set cockpit(view)` est la pendante portable de `set hass(...)` : le
+meme composant, deux transports, un seul contrat `CockpitView` + series.
