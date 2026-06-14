@@ -111,7 +111,21 @@ Routes servies par [server.py](src/dona_bioclimatic/server.py) :
 - `GET /api/health` → état du service (source live, fournisseur d'historique, dernier rafraîchissement) ;
 - `GET /static/…` et `GET /local/dona-psychro/…` → assets du panel (JS + Plotly).
 
-Un unique `CockpitService` ([server.py](src/dona_bioclimatic/server.py)) possède le `MeasurementStore` normalisé : une boucle de fond tire les valeurs d'une `LiveSource`, les enregistre dans un `HistoryProvider` et reconstruit le `CockpitView`. Chaque backend (fichier, MQTT, InfluxDB…) se réduit à ces deux abstractions ([sources.py](src/dona_bioclimatic/sources.py)) — `MemoryHistoryProvider` (tampon circulaire) est le repli universel sans dépendance. Choix du backend d'historique : `--history auto|memory|influx`. En mode portable le panel tire ses traînées de `/api/history`.
+Un unique `CockpitService` ([server.py](src/dona_bioclimatic/server.py)) possède le `MeasurementStore` normalisé : une boucle de fond tire les valeurs d'une `LiveSource`, les enregistre dans un `HistoryProvider` et reconstruit le `CockpitView`. Chaque backend (fichier, MQTT, InfluxDB…) se réduit à ces deux abstractions ([sources.py](src/dona_bioclimatic/sources.py)) — `MemoryHistoryProvider` (tampon circulaire) est le repli universel sans dépendance. En mode portable le panel tire ses traînées de `/api/history`.
+
+Backends sélectionnables :
+
+- `--history auto|memory|influx` : source de l'historique (`auto` = Influx si un token est configuré, sinon mémoire) ;
+- `--live auto|file|influx` : source des valeurs live (`auto` = Influx quand l'historique l'est, sinon le fichier `--values`).
+
+Pont vers un InfluxDB local (lecture seule, token côté serveur uniquement) :
+
+```bash
+export DONA_INFLUX_TOKEN=...   # jamais dans le navigateur
+dona-bioclimatic serve --site config/site_house.yaml --history influx --live influx
+```
+
+`InfluxLiveSource` lit la dernière valeur de chaque capteur mappé, `InfluxHistoryProvider` interroge des plages (`aggregateWindow`) résolues depuis le mapping `<espace>.<métrique>` → `SensorRef` du YAML ([influx.py](src/dona_bioclimatic/influx.py)). Si le backend est injoignable, `/api/health` le signale et `/api/history` renvoie une série vide annotée d'une erreur (le panel ne casse pas).
 
 En mode portable, le panel affiche **le score opérationnel Python** (champ `score` de chaque point, et `global_score` dans l'en-tête) ; il désactive les chemins propres à Home Assistant (registre d'entités, WebSocket d'historique, commandes ventilateur). Côté JS, l'entrée est la propriété `cockpit` du composant (`set cockpit(view)`), pendante de `set hass(...)`. C'est la première étape concrète du §5 (unifier le score Python/JS) et du §7 (panel servi hors Home Assistant).
 

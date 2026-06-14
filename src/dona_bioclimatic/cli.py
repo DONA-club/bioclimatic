@@ -50,11 +50,12 @@ def main() -> None:
 
     serve = sub.add_parser("serve", help="Serve the cockpit panel fed by the Python CockpitView (portable bridge)")
     serve.add_argument("--site", type=Path, required=True)
-    serve.add_argument("--values", type=Path, required=True, help="JSON dict keyed as '<space>.<metric>', re-read on each request")
+    serve.add_argument("--values", type=Path, default=None, help="JSON dict keyed as '<space>.<metric>', re-read each refresh (required unless --live influx)")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8770)
     serve.add_argument("--pressure", type=float, default=1013.25, help="Atmospheric pressure in hPa")
-    serve.add_argument("--history", default="auto", choices=["auto", "memory", "influx"], help="History backend (auto: Influx if configured, else memory)")
+    serve.add_argument("--history", default="auto", choices=["auto", "memory", "influx"], help="History backend (auto: Influx if a token is configured, else memory)")
+    serve.add_argument("--live", default="auto", choices=["auto", "file", "influx"], help="Live source (auto: Influx when history is Influx, else the --values file)")
 
     args = parser.parse_args()
 
@@ -81,7 +82,7 @@ def main() -> None:
     elif args.command == "serve":
         from .server import serve as serve_cockpit
 
-        serve_cockpit(args.site, args.values, host=args.host, port=args.port, pressure_hpa=args.pressure, history=args.history)
+        serve_cockpit(args.site, args.values, host=args.host, port=args.port, pressure_hpa=args.pressure, history=args.history, live=args.live)
 
 
 def _print_assessment(path: Path) -> None:

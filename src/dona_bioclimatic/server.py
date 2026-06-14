@@ -159,7 +159,10 @@ def _make_handler(service: CockpitService):
                 window = (query.get("window") or ["12h"])[0]
                 series_param = (query.get("series") or [""])[0]
                 series = [s for s in series_param.split(",") if s] or None
-                self._send_json(service.history(series, window))
+                try:
+                    self._send_json(service.history(series, window))
+                except Exception as exc:  # unreachable/misconfigured backend must not 500 the panel
+                    self._send_json({"window": window, "series": {}, "error": str(exc)}, status=200)
             elif route == "/api/health":
                 self._send_json(service.health())
             elif route.startswith("/static/") or route.startswith("/local/dona-psychro/"):
@@ -182,42 +185,79 @@ def _make_handler(service: CockpitService):
 
 def build_service(
     site_path: Path,
-    values_path: Path,
+    values_path: Path | None,
     pressure_hpa: float = 1013.25,
     history: str = "auto",
+    live: str = "auto",
     refresh_seconds: float = 5.0,
 ) -> CockpitService:
     """Assemble a CockpitService from config + chosen source/provider.
 
-    For now the live source is the values file; `history` selects the provider
-    ('memory' is the dependency-free default; 'influx'/'auto' are wired in the
-    Influx phase). The CLI/serve entry point is the only caller.
+    `history` selects the history backend ('memory' is the dependency-free
+    default; 'influx' uses range queries; 'auto' uses Influx when a token is
+    configured, else memory). `live` selects where live values come from
+    ('file' reads --values; 'influx' reads the latest of each mapped sensor;
+    'auto' follows the history choice).
     """
     site = load_site_config(site_path)
-    live_source: LiveSource = FileLiveSource(values_path)
-    history_provider: HistoryProvider = _select_history_provider(site, history)
+    history_provider = _select_history_provider(site, history)
+    live_source = _select_live_source(site, live, history, values_path, history_provider)
     return CockpitService(site, live_source, history_provider, pressure_hpa=pressure_hpa, refresh_seconds=refresh_seconds)
 
 
+def _influx_token_present(site: SiteConfig) -> bool:
+    import os
+
+    return bool(os.getenv(site.influx.token_env)) if site.influx else False
+
+
 def _select_history_provider(site: SiteConfig, history: str) -> HistoryProvider:
-    # 'influx'/'auto' gain an InfluxHistoryProvider in the next phase; until then
-    # everything falls back to the in-memory ring buffer.
+    use_influx = history == "influx" or (history == "auto" and _influx_token_present(site))
+    if use_influx:
+        from .influx import InfluxHistoryProvider
+
+        return InfluxHistoryProvider(site)
     return MemoryHistoryProvider()
+
+
+def _select_live_source(
+    site: SiteConfig,
+    live: str,
+    history: str,
+    values_path: Path | None,
+    history_provider: HistoryProvider,
+) -> LiveSource:
+    use_influx = live == "influx" or (
+        live == "auto" and history in ("influx", "auto") and _influx_token_present(site)
+    )
+    if use_influx:
+        from .influx import InfluxHistoryProvider, InfluxLiveSource
+
+        # Share the client when history is already Influx-backed.
+        client = history_provider.client if isinstance(history_provider, InfluxHistoryProvider) else None
+        return InfluxLiveSource(site, client=client)
+    if values_path is None:
+        raise SystemExit("A --values file is required when the live source is not InfluxDB.")
+    return FileLiveSource(values_path)
 
 
 def serve(
     site_path: Path,
-    values_path: Path,
+    values_path: Path | None,
     host: str = "127.0.0.1",
     port: int = 8770,
     pressure_hpa: float = 1013.25,
     history: str = "auto",
+    live: str = "auto",
 ) -> None:
     """Run the portable cockpit server until interrupted."""
-    service = build_service(site_path, values_path, pressure_hpa=pressure_hpa, history=history)
+    service = build_service(site_path, values_path, pressure_hpa=pressure_hpa, history=history, live=live)
     service.start()
     httpd = ThreadingHTTPServer((host, port), _make_handler(service))
-    print(f"Dona cockpit portable sur http://{host}:{port}/  (site={site_path}, values={values_path}, history={history})")
+    print(
+        f"Dona cockpit portable sur http://{host}:{port}/  "
+        f"(site={site_path}, live={type(service.live_source).__name__}, history={type(service.history_provider).__name__})"
+    )
     print("Ctrl+C pour arreter.")
     try:
         httpd.serve_forever()
