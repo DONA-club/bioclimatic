@@ -107,6 +107,7 @@ Routes servies par [server.py](src/dona_bioclimatic/server.py) :
 
 - `GET /` → [web/index.html](web/index.html), page hôte qui interroge l'API toutes les 5 s et alimente le panel via sa propriété `cockpit` ;
 - `GET /api/cockpit` → `CockpitView` JSON (dernier rafraîchissement du service) ;
+- `GET /api/stream` → flux **SSE** : un événement `cockpit` poussé à chaque rafraîchissement (live temps réel, sans rechargement). La page hôte préfère le SSE et retombe sur le polling de `/api/cockpit` s'il est indisponible ;
 - `GET /api/history[?window=12h&series=living.temperature,living.humidity]` → séries d'historique normalisées `{ window, series: { "<espace>.<métrique>": [{ ts, value }] } }` ;
 - `GET /api/health` → état du service (source live, fournisseur d'historique, dernier rafraîchissement) ;
 - `GET /static/…` et `GET /local/dona-psychro/…` → assets du panel (JS + Plotly).

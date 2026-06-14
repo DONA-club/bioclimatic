@@ -26,8 +26,8 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import queue
 import threading
-import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -66,6 +66,8 @@ class CockpitService:
         self._last_error: str | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._subscribers: set[queue.Queue] = set()
+        self._subscribers_lock = threading.Lock()
 
     def refresh(self) -> None:
         """Pull latest values, record them into history, rebuild the view."""
@@ -84,6 +86,35 @@ class CockpitService:
             self._view = view
             self._last_refresh = ts
             self._last_error = None
+        self._publish(view)
+
+    def subscribe(self) -> "queue.Queue":
+        """Register an SSE listener; returns a queue fed the latest CockpitView."""
+        q: queue.Queue = queue.Queue(maxsize=8)
+        with self._subscribers_lock:
+            self._subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q: "queue.Queue") -> None:
+        with self._subscribers_lock:
+            self._subscribers.discard(q)
+
+    def _publish(self, view: dict[str, object]) -> None:
+        with self._subscribers_lock:
+            subscribers = list(self._subscribers)
+        for q in subscribers:
+            try:
+                q.put_nowait(view)
+            except queue.Full:
+                # Slow consumer: drop the stalest frame and keep the latest.
+                try:
+                    q.get_nowait()
+                    q.put_nowait(view)
+                except (queue.Empty, queue.Full):
+                    pass
+
+    def is_stopped(self) -> bool:
+        return self._stop.is_set()
 
     def start(self) -> None:
         self.refresh()
@@ -163,6 +194,8 @@ def _make_handler(service: CockpitService):
                     self._send_json(service.history(series, window))
                 except Exception as exc:  # unreachable/misconfigured backend must not 500 the panel
                     self._send_json({"window": window, "series": {}, "error": str(exc)}, status=200)
+            elif route == "/api/stream":
+                self._serve_stream()
             elif route == "/api/health":
                 self._send_json(service.health())
             elif route.startswith("/static/") or route.startswith("/local/dona-psychro/"):
@@ -174,6 +207,41 @@ def _make_handler(service: CockpitService):
                 self._send_file(PANEL_DIR / name)
             else:
                 self._send(404, b"Not found", "text/plain; charset=utf-8")
+
+        def _serve_stream(self) -> None:
+            """Server-Sent Events: push the CockpitView on every service refresh.
+
+            One thread per connection (ThreadingHTTPServer), so blocking on the
+            subscriber queue is fine. A periodic comment keeps the connection
+            alive and detects dead clients.
+            """
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")  # disable proxy buffering
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            subscription = service.subscribe()
+            try:
+                self._write_event("cockpit", service.cockpit_view())
+                while not service.is_stopped():
+                    try:
+                        view = subscription.get(timeout=20)
+                        self._write_event("cockpit", view)
+                    except queue.Empty:
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass  # client went away
+            finally:
+                service.unsubscribe(subscription)
+
+        def _write_event(self, event: str, payload: object) -> None:
+            body = f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode("utf-8")
+            self.wfile.write(body)
+            self.wfile.flush()
 
         do_HEAD = do_GET  # noqa: N815
 
