@@ -96,12 +96,73 @@ Le Python ne dépend ni de Home Assistant ni du navigateur : aucun token n'y tra
 | `influx_mapping.yaml` | convention de tags pour le mapping InfluxDB |
 | `actuators.yaml` | vocabulaire des actionneurs (ventilateur, VMC, chauffage, humidificateur) |
 
-## 5. Score des pièces — deux indicateurs, un seul à terme
+## 5. Score des pièces — comprendre la note de confort
 
-- **Score visuel (JS)** : distance psychrométrique au centre de la zone de confort adaptative — `score = 100 - sqrt(dT² + (3·dW)²) / 8 * 100`, plafonné si hors polygone. Sert d'indicateur graphique immédiat.
-- **Score opérationnel (Python)** : part de 100 et applique des pénalités (température hors cible, humidité relative hors bande, CO2/COV au-delà des seuils doux/durs).
+Chaque pièce reçoit une **note de 0 à 100**. L'idée est simple : **plus l'air de la pièce est proche de l'air « idéal », plus la note est haute.** Cette section explique d'où vient ce chiffre, pourquoi il est calculé ainsi, et pourquoi l'humidité y pèse plus lourd que la température. Elle se lit aussi bien en diagonale (les exemples) qu'en détail (la physique).
 
-Objectif (voir [docs/scoring-and-givoni.md](docs/scoring-and-givoni.md)) : exposer le score Python dans `CockpitView` et l'afficher dans le panel, le score géométrique restant un indicateur secondaire.
+### 5.1 L'idée de base : une distance à la cible
+
+Le panel calcule en permanence une **cible de confort** : le centre de gravité de la zone de confort de Givoni, affiché dans la box du graphique sous la forme `◎ Cible 24,0 °C · 9,5 g/kg · HR 50 %`. C'est le point « parfait » du moment, exprimé en température sèche, en **humidité absolue** (grammes d'eau par kg d'air sec) et en humidité relative à la pression mesurée.
+
+Le score mesure **la distance entre la pièce et cette cible**. Sur la cible exactement, la distance est nulle et **la note vaut 100/100**. Plus on s'en éloigne, plus la note descend.
+
+### 5.2 La formule
+
+```
+ΔT = T_pièce − T_cible        (écart de température, en °C)
+ΔW = W_pièce − W_cible        (écart d'humidité absolue, en g/kg)
+
+distance = √( ΔT² + (3·ΔW)² )
+score    = 100 − 12,5 × distance        (borné entre 0 et 100)
+```
+
+Deux choses sautent aux yeux :
+
+- chaque **unité de distance coûte 12,5 points** (au-delà de 8 unités, la note tombe à 0) ;
+- l'écart d'humidité est **multiplié par 3** avant d'être comparé à l'écart de température. C'est le cœur du sujet, expliqué en 5.4.
+
+### 5.3 Des repères concrets
+
+| Écart par rapport à la cible | Distance | Note |
+| --- | --- | --- |
+| Pile sur la cible | 0 | **100** |
+| +1 °C (humidité idéale) | 1 | 87,5 |
+| +2 °C | 2 | 75 |
+| +1 g/kg d'humidité (température idéale) | 3 | 62,5 |
+| +2 g/kg d'humidité | 6 | 25 |
+
+Lecture : **dériver d'1 g/kg d'humidité absolue pénalise autant que dériver de 3 °C.** L'humidité est donc, dans ce score, trois fois plus « chère » que la température.
+
+### 5.4 Pourquoi l'humidité pèse 3× la température
+
+Ce facteur n'est **pas un curseur subjectif** : il découle de la physique de l'air humide et de la physiologie humaine, qui pointent toutes deux vers la **même constante** — la chaleur latente de vaporisation de l'eau. Trois fondements convergents.
+
+**a) Fondement thermodynamique — l'enthalpie (≈ ×2,5).**
+L'enthalpie de l'air humide (son contenu total en énergie) s'écrit `h = 1,006·T + W/1000·(2501 + 1,86·T)` (W en g/kg). En dérivant, on mesure ce que « coûte » en énergie chaque axe :
+
+- par degré : `∂h/∂T ≈ 1,02 kJ/kg/°C` ;
+- par gramme d'eau : `∂h/∂W ≈ 2,5 kJ/kg/(g/kg)`.
+
+Le rapport est **≈ 2,5** : ajouter 1 g d'eau par kg d'air sec apporte environ **2,5 fois plus d'énergie** que chauffer l'air de 1 °C. C'est tout le poids de la **chaleur latente de vaporisation** (~2501 kJ/kg) : déplacer de l'humidité, c'est déplacer beaucoup d'énergie « cachée ». La distance `√(ΔT² + (3·ΔW)²)` approxime donc un **écart d'enthalpie** ; ses isolignes de score sont des ellipses allongées sur l'axe température (on tolère plus de dérive en °C qu'en g/kg pour la même note). C'est aussi pourquoi le score s'appuie sur l'**humidité absolue** (g/kg) et non l'humidité relative : c'est la grandeur qui porte l'enthalpie et la charge latente.
+
+**b) Fondement physiologique — la même chaleur latente, côté corps.**
+Ce n'est pas une seconde justification ajoutée à la première : c'est **exactement la même physique**. Le corps évacue sa chaleur principalement en **évaporant de la sueur**, et cette évaporation est gouvernée par la **même chaleur latente de l'eau** (~2,4 kJ/g) que le terme latent de l'enthalpie de l'air. Quand l'humidité absolue ambiante monte, le gradient qui permet à la sueur de s'évaporer s'effondre → le refroidissement physiologique chute. Les indices de ressenti le confirment quantitativement : en conditions chaudes, l'humidité contribue à la **température apparente** (heat index, humidex) autant ou davantage que le terme sensible. La grandeur qui « charge » l'air est donc aussi celle qui « décharge » le corps — d'où un poids physiologique au moins égal au rapport énergétique. S'y ajoutent les effets de **santé du bâtiment** : au-delà de ~60–70 % d'HR, moisissures, acariens et condensation ; sous ~30 %, inconfort respiratoire.
+
+**c) Conséquence pratique — la dissymétrie de correction.**
+La température se corrige **vite et à faible coût** (chauffage, free cooling, ventilation traversante). L'humidité absolue est **lente et coûteuse** à changer (déshumidification, grosse charge latente, ou attente d'un air extérieur favorable). Une dérive hygrique est donc, concrètement, une déviation **plus difficile à rattraper** : la pondérer fortement n'est pas une sévérité gratuite, c'est refléter le coût réel de retour à la cible.
+
+> **En résumé** : la thermodynamique fixe le plancher (~2,5, par la chaleur latente), la physiologie de la thermorégulation — régie par cette **même** chaleur latente — confirme et resserre ce poids, et la dissymétrie de correction le valide en pratique. Le **3** se situe exactement à ce point de convergence : c'est une valeur **physiquement et physiologiquement fondée**, pas un arbitrage de conception.
+
+### 5.5 Le plafond hors zone de confort
+
+Si la pièce sort du **polygone de Givoni** (frontière du confort réellement vivable), le score est **plafonné** (max 64, et réduit de ~28 %). Objectif : qu'un point ayant franchi une frontière — par exemple proche du centre en projection mais hors de la zone — ne puisse **jamais** afficher une note excellente. La frontière compte autant que la distance.
+
+### 5.6 Deux indicateurs, un seul à terme
+
+- **Score visuel (JS)** — celui décrit ci-dessus : une distance psychrométrique pondérée, immédiate et lisible sur le graphique.
+- **Score opérationnel (Python)** — part de 100 et applique des **pénalités** explicites (température hors cible, humidité relative hors bande, CO₂/COV au-delà de seuils doux puis durs).
+
+Objectif (voir [docs/scoring-and-givoni.md](docs/scoring-and-givoni.md)) : exposer le score Python dans `CockpitView` et l'afficher dans le panel, le score géométrique restant un **indicateur graphique secondaire**, pour éviter deux sources de vérité.
 
 ## 6. Méthode Givoni et référence extérieure 7 jours (Tpma)
 
@@ -134,7 +195,16 @@ node --check homeassistant/www/dona-psychro/dona-psychro-panel.js
 
 - **Corrigé** : débordement horizontal des boutons "Cadrage" (Auto/Pièce/Confort/Complet/Manuel) entre 720px et 1040px de largeur — le groupe ne passait pas à la ligne et le dernier bouton ("Manuel") était coupé. Le cluster passe désormais sur deux lignes dans cette plage.
 - **Corrigé** : la référence extérieure Tpma (7 jours pondérés) retombait systématiquement sur le repli instantané. `weightedOutdoorComfortBasis` appliquait `Number(point.ts)` à un timestamp ISO (chaîne), ce qui renvoyait `NaN` et vidait tous les buckets journaliers. Remplacé par `new Date(point.ts).getTime()`. Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130006`).
+- **Corrigé** : deux pièces de l'étage 2 étaient invisibles dans le panel car `CONFIG` référençait des entités qui n'existent plus côté Home Assistant (`sensor.climat_bureau_*`, `sensor.climat_chambre_2_*`). Les capteurs réels avaient été renommés en `sensor.climat_bureau_sacha_*` et `sensor.climat_chambre_juliana_*` (y compris tout le modèle ventilateur/commande de "Bureau"). `CONFIG` mis à jour (id/areaId/entités) pour "Bureau (Sacha)" et "Chambre Juliana". Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130007`).
 - **Ajouté** : harnais de développement (`dev/`) pour prévisualiser et tester le panel sans Home Assistant — base réutilisable pour le mode portable.
+- **Vérifié + fiabilisé (commande ventilateurs)** : audit complet de la chaîne de commande sur le Home Assistant live (entités `input_number.consigne_*`, scripts `regler_ventilateur_*` / `dona_register_fan_command_intent`, automations d'application et helpers de suivi) — tout est présent, activé et sans erreur côté serveur (les deux ventilateurs répondent). Le risque réel était côté panel : `flushFanCommand` enchaînait `input_number.set_value` **après** le script de journalisation d'intention ; si cet appel de script était rejeté (ce que le frontend HA fait quand le script échoue en interne), la vraie commande n'était jamais envoyée. Découplé : la commande `set_value` part désormais systématiquement, la journalisation d'intention devient best-effort et ne peut plus bloquer la commande.
+- **Ajouté** : unité explicite `kJ/kg` sur la valeur d'enthalpie de l'air humide.
+- **Modifié (traînées)** : suppression des gros marqueurs translucides de survol de zone (les « pastilles » floues multicolores posées sur les bordures/angles des zones de Givoni — peu lisibles) ; les info-bulles de zone restent disponibles via l'overlay de survol. Restauration de la **trajectoire du centre de la zone de confort** (dérive de la zone de Givoni), désormais bornée à la **période de traces historiques sélectionnée** (ex. 12 h) au lieu des 7 jours pleins.
+- **Ajouté (survol)** : un réticule en pointillés fins suit le curseur et pointe les deux axes ; partout sur le diagramme (hors zone/point), une info-bulle minimale affiche la température sèche, l'humidité absolue et l'humidité relative correspondant au point visé.
+- **Corrigé (français)** : passe d'accentuation et de ponctuation sur l'ensemble des libellés, info-bulles, noms de zones, étiquettes de score et messages (tooltips Plotly, cartes de pièces, états ventilateur, base de confort Tpma…). _(Ensemble déployé sur le Home Assistant live, `dona-psychro-panel-v202606130010`.)_
+- **Ajouté (cible de confort)** : pastille discrète « ◎ Cible T · HA · HR » dans la box du graphique, donnant le centre de gravité de la zone de confort de Givoni à la pression mesurée (température sèche, humidité absolue, humidité relative). Au survol (et sur le badge « Score » du bandeau), une info-bulle explique le calcul du score : une pièce exactement sur ce point vaut 100/100 ; le score baisse de 12,5 points par unité de distance pondérée √(ΔT² + (3·ΔHA)²), l'humidité absolue pesant 3× la température, avec plafonnement hors zone de confort. Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130011`).
+- **Ajouté** : la zone de confort Givoni est désormais subdivisée en 4 anneaux ISO emboîtés (4/4 au centre, le plus confortable, jusqu'à 1/4 sur la bordure du polygone, à risque de sortie de zone). Chaque pièce en confort affiche son anneau (ex. "confort 3/4") dans son sous-titre et sa carte. Un disque "résilience" (zone proche du centre, anneau 4/4) est tracé sous forme de halo flou translucide à la place de l'ancienne traînée "dérive zone confort" (peu lisible et retirée). Au survol du score d'une pièce ou de son point sur le graphique, une infobulle détaille le calcul pondéré du score (écarts température/humidité, poids x1/x3, anneau ISO, résilience). Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130008`).
+- **Corrigé/Ajouté** : le disque de résilience est désormais un unique halo translucide (au lieu de 3 calques superposés). Les marqueurs invisibles de survol de zone (`Zone de confort adaptatif` / `Ventilation naturelle` / `Ventilation nocturne`, ~500 cercles de taille 18px à opacité 0.01) créaient des "traînées" floues colorées visibles sur les bordures de zone (visibles dans l'inspecteur HTML comme de nombreux `path.point`) : opacité passée à 0, le survol/tooltip de zone reste fonctionnel. À la sélection d'une pièce, deux lignes de repère fines et pointillées (verticale + horizontale) traversent tout le graphique au niveau du point sélectionné pour faciliter la comparaison visuelle avec les autres pièces. Corrigé un bug qui rendait le graphique systématiquement en mode "compact" (sélecteur `chart-wrap` invalide) : sur desktop, les marges/polices passent désormais en mode complet, ce qui place correctement les valeurs de l'axe d'humidité absolue à l'extérieur de la zone graphique, à quelques pixels de l'axe (comme pour l'axe de température). Déployé sur le Home Assistant live (`dona-psychro-panel-v202606130009`).
 - **Prochaines étapes recommandées** :
   1. Compléter `config/site_house.yaml` avec les pièces réelles (le panel JS référence déjà 9 pièces : Salon, Cuisine, Réserve, Salle de bain, Chambre 1/2, Bureau, Living, Patio).
   2. Unifier le score Python/JS via `CockpitView`.

@@ -11,7 +11,7 @@
 </head>
 <body>
 <div id="app"></div>
-<script src="/local/dona-psychro/dona-psychro-panel.js?v=3"></script>
+<script src="/local/dona-psychro/dona-psychro-panel.js?v=7"></script>
 <script>
   // Minimal standalone mock of the Home Assistant frontend `hass` object,
   // built from the entity ids declared in CONFIG so the panel can be
@@ -74,26 +74,26 @@
     "sensor.airthings_tern_co2_000557_eclairement": entity(120, "lx"),
 
     // Bureau
-    "sensor.climat_bureau_temperature": entity(25.1, "°C", "temperature"),
-    "sensor.climat_bureau_humidite_relative": entity(50, "%", "humidity"),
-    "input_number.consigne_vitesse_ventilateur_bureau_signee": entity(-2, "niveau"),
-    "sensor.ventilateur_bureau_vitesse_signee": entity(-2, "niveau"),
-    "sensor.dona_bureau_fan_signed_speed": entity(-2, "niveau"),
-    "sensor.dona_bureau_room_volume": entity(38.5, "m³"),
-    "sensor.dona_bureau_fan_nominal_airflow": entity(480, "m³/h"),
-    "sensor.dona_bureau_fan_annulus_air_speed": entity(0.30, "m/s"),
-    "sensor.dona_bureau_estimated_occupied_air_speed": entity(0.12, "m/s"),
-    "sensor.dona_bureau_aspiration_mixing_flow": entity(210, "m³/h"),
-    "sensor.dona_bureau_blow_recirculation_equivalent": entity(0.4, "x/h"),
-    "sensor.dona_bureau_aspiration_recirculation_equivalent": entity(0.55, "x/h"),
-    "input_number.dona_bureau_air_speed_transfer_factor": entity(0.28, "ratio"),
-    "input_number.dona_bureau_aspiration_ceiling_mixing_factor": entity(0.65, "ratio"),
-    "input_select.dona_bureau_last_command_source": entity("manual"),
-    "input_select.dona_bureau_last_command_relation": entity("pending"),
+    "sensor.climat_bureau_sacha_temperature": entity(25.1, "°C", "temperature"),
+    "sensor.climat_bureau_sacha_humidite_relative": entity(50, "%", "humidity"),
+    "input_number.consigne_vitesse_ventilateur_bureau_sacha_signee": entity(-2, "niveau"),
+    "sensor.ventilateur_bureau_sacha_vitesse_signee": entity(-2, "niveau"),
+    "sensor.dona_bureau_sacha_fan_signed_speed": entity(-2, "niveau"),
+    "sensor.dona_bureau_sacha_room_volume": entity(38.5, "m³"),
+    "sensor.dona_bureau_sacha_fan_nominal_airflow": entity(480, "m³/h"),
+    "sensor.dona_bureau_sacha_fan_annulus_air_speed": entity(0.30, "m/s"),
+    "sensor.dona_bureau_sacha_estimated_occupied_air_speed": entity(0.12, "m/s"),
+    "sensor.dona_bureau_sacha_aspiration_mixing_flow": entity(210, "m³/h"),
+    "sensor.dona_bureau_sacha_blow_recirculation_equivalent": entity(0.4, "x/h"),
+    "sensor.dona_bureau_sacha_aspiration_recirculation_equivalent": entity(0.55, "x/h"),
+    "input_number.dona_bureau_sacha_air_speed_transfer_factor": entity(0.28, "ratio"),
+    "input_number.dona_bureau_sacha_aspiration_ceiling_mixing_factor": entity(0.65, "ratio"),
+    "input_select.dona_bureau_sacha_last_command_source": entity("manual"),
+    "input_select.dona_bureau_sacha_last_command_relation": entity("pending"),
 
     // Chambre 2
-    "sensor.climat_chambre_2_temperature": entity(22.0, "°C", "temperature"),
-    "sensor.climat_chambre_2_humidite_relative": entity(55, "%", "humidity")
+    "sensor.climat_chambre_juliana_temperature": entity(22.0, "°C", "temperature"),
+    "sensor.climat_chambre_juliana_humidite_relative": entity(55, "%", "humidity")
   };
 
   // Synthetic history: smooth day/night oscillation around the live value,
