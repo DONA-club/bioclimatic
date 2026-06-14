@@ -488,6 +488,22 @@ const css = `
   .chart-tooltip.visible { opacity: 1; transform: translate(-50%, calc(-100% - 15px)) scale(1); }
   .chart-tooltip b { display: block; margin-bottom: 3px; font-size: 12.5px; }
   .chart-tooltip span { color: rgba(203,213,225,.9); }
+  .comfort-target {
+    position: absolute; left: 12px; top: 10px; z-index: 7;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 9px 5px 7px; border-radius: 999px;
+    border: 1px solid rgba(52,211,153,.30); background: rgba(8,22,17,.46);
+    backdrop-filter: blur(12px) saturate(150%); -webkit-backdrop-filter: blur(12px) saturate(150%);
+    color: rgba(209,250,229,.92); font-size: 11px; font-weight: 640; letter-spacing: .005em;
+    white-space: nowrap; cursor: help; user-select: none;
+    box-shadow: 0 4px 18px rgba(0,0,0,.28);
+    transition: border-color .12s ease, background .12s ease;
+  }
+  .comfort-target:hover, .comfort-target:focus-visible {
+    outline: none; border-color: rgba(52,211,153,.6); background: rgba(8,28,21,.6);
+  }
+  .comfort-target .ct-icon { font-size: 13px; color: #34d399; text-shadow: 0 0 10px rgba(52,211,153,.5); line-height: 1; }
+  .comfort-target .ct-text { font-variant-numeric: tabular-nums; }
   .axis-title-overlay {
     position: absolute; z-index: 6; pointer-events: none;
     color: rgba(203,213,225,.86); font-size: 11px; font-weight: 680;
@@ -848,6 +864,10 @@ const template = `
         <div class="chart-hit-layer" id="chart-hit-layer"></div>
         <div class="chart-tooltip" id="chart-tooltip"></div>
         <div class="chart-legend" id="chart-legend"></div>
+        <div class="comfort-target" id="comfort-target" tabindex="0">
+          <span class="ct-icon" aria-hidden="true">◎</span>
+          <span class="ct-text" id="comfort-target-text">Cible confort --</span>
+        </div>
         <span class="axis-title-overlay x">Température sèche (°C)</span>
         <span class="axis-title-overlay y">Humidité absolue (g/kg d'air sec)</span>
       </div>
@@ -1496,6 +1516,36 @@ class DonaPsychroPanel extends HTMLElement {
       }
     }
     return parts.join(sep);
+  }
+
+  // Comfort target = the comfort-zone center of gravity, expressed for the
+  // current pressure: dry-bulb temperature, absolute humidity (ratio) and the
+  // relative humidity that pair implies. A room sitting exactly on this point
+  // scores 100/100; the score falls by 12.5 points per unit of weighted
+  // distance sqrt(ΔT² + (3·ΔHA)²) — absolute humidity weighs 3x temperature.
+  updateComfortTarget(model) {
+    const chip = this.$("comfort-target");
+    const text = this.$("comfort-target-text");
+    if (!chip || !text) return;
+    const t = model.centerT;
+    const w = model.centerW;
+    const rh = rhFromMixing(t, w, this.state.pressure);
+    text.textContent = `Cible ${t.toFixed(1)} °C · ${w.toFixed(1)} g/kg · HR ${rh.toFixed(0)} %`;
+    const title = [
+      `Cible de confort — centre de gravité de la zone de Givoni à ${this.state.pressure.toFixed(0)} hPa :`,
+      `• Température sèche : ${t.toFixed(1)} °C`,
+      `• Humidité absolue : ${w.toFixed(2)} g/kg d'air sec`,
+      `• Humidité relative : ${rh.toFixed(0)} %`,
+      "",
+      "Une pièce exactement sur ce point obtient un score de 100/100.",
+      "Le score baisse avec la distance pondérée au centre : √(ΔT² + (3·ΔHA)²), soit −12,5 points par unité.",
+      "L'humidité absolue pèse 3× la température. Hors de la zone de confort, le score est plafonné."
+    ].join("\n");
+    chip.title = title;
+    const globalScore = this.$("global-score");
+    if (globalScore) {
+      globalScore.title = `Score moyen des pièces intérieures (0–100), distance pondérée au centre de confort.\n${title}`;
+    }
   }
 
   zone(room, model, comfortPoly = null) {
@@ -2438,6 +2488,7 @@ class DonaPsychroPanel extends HTMLElement {
     const occupied = this.rooms.filter(r => !r.outdoor && Number.isFinite(r.w));
     const avg = occupied.reduce((acc, r) => acc + this.score(r, model, comfortPoly), 0) / Math.max(1, occupied.length);
     this.$("global-score").textContent = `Score ${Math.round(avg)}`;
+    this.updateComfortTarget(model);
     this.renderFanModel();
     this.renderFanControl();
     this.renderAirQuality();
@@ -2976,7 +3027,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130010";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130011";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }
