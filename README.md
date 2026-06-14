@@ -96,12 +96,73 @@ Le Python ne dépend ni de Home Assistant ni du navigateur : aucun token n'y tra
 | `influx_mapping.yaml` | convention de tags pour le mapping InfluxDB |
 | `actuators.yaml` | vocabulaire des actionneurs (ventilateur, VMC, chauffage, humidificateur) |
 
-## 5. Score des pièces — deux indicateurs, un seul à terme
+## 5. Score des pièces — comprendre la note de confort
 
-- **Score visuel (JS)** : distance psychrométrique au centre de la zone de confort adaptative — `score = 100 - sqrt(dT² + (3·dW)²) / 8 * 100`, plafonné si hors polygone. Sert d'indicateur graphique immédiat.
-- **Score opérationnel (Python)** : part de 100 et applique des pénalités (température hors cible, humidité relative hors bande, CO2/COV au-delà des seuils doux/durs).
+Chaque pièce reçoit une **note de 0 à 100**. L'idée est simple : **plus l'air de la pièce est proche de l'air « idéal », plus la note est haute.** Cette section explique d'où vient ce chiffre, pourquoi il est calculé ainsi, et pourquoi l'humidité y pèse plus lourd que la température. Elle se lit aussi bien en diagonale (les exemples) qu'en détail (la physique).
 
-Objectif (voir [docs/scoring-and-givoni.md](docs/scoring-and-givoni.md)) : exposer le score Python dans `CockpitView` et l'afficher dans le panel, le score géométrique restant un indicateur secondaire.
+### 5.1 L'idée de base : une distance à la cible
+
+Le panel calcule en permanence une **cible de confort** : le centre de gravité de la zone de confort de Givoni, affiché dans la box du graphique sous la forme `◎ Cible 24,0 °C · 9,5 g/kg · HR 50 %`. C'est le point « parfait » du moment, exprimé en température sèche, en **humidité absolue** (grammes d'eau par kg d'air sec) et en humidité relative à la pression mesurée.
+
+Le score mesure **la distance entre la pièce et cette cible**. Sur la cible exactement, la distance est nulle et **la note vaut 100/100**. Plus on s'en éloigne, plus la note descend.
+
+### 5.2 La formule
+
+```
+ΔT = T_pièce − T_cible        (écart de température, en °C)
+ΔW = W_pièce − W_cible        (écart d'humidité absolue, en g/kg)
+
+distance = √( ΔT² + (3·ΔW)² )
+score    = 100 − 12,5 × distance        (borné entre 0 et 100)
+```
+
+Deux choses sautent aux yeux :
+
+- chaque **unité de distance coûte 12,5 points** (au-delà de 8 unités, la note tombe à 0) ;
+- l'écart d'humidité est **multiplié par 3** avant d'être comparé à l'écart de température. C'est le cœur du sujet, expliqué en 5.4.
+
+### 5.3 Des repères concrets
+
+| Écart par rapport à la cible | Distance | Note |
+| --- | --- | --- |
+| Pile sur la cible | 0 | **100** |
+| +1 °C (humidité idéale) | 1 | 87,5 |
+| +2 °C | 2 | 75 |
+| +1 g/kg d'humidité (température idéale) | 3 | 62,5 |
+| +2 g/kg d'humidité | 6 | 25 |
+
+Lecture : **dériver d'1 g/kg d'humidité absolue pénalise autant que dériver de 3 °C.** L'humidité est donc, dans ce score, trois fois plus « chère » que la température.
+
+### 5.4 Pourquoi l'humidité pèse 3× la température
+
+Ce n'est pas arbitraire. Trois logiques se superposent.
+
+**a) La thermodynamique : c'est une question d'enthalpie (≈ ×2,5).**
+L'enthalpie de l'air humide (son contenu total en énergie) s'écrit `h = 1,006·T + W/1000·(2501 + 1,86·T)` (W en g/kg). En regardant ce que « coûte » en énergie chaque axe :
+
+- par degré : `∂h/∂T ≈ 1,02 kJ/kg/°C` ;
+- par gramme d'eau : `∂h/∂W ≈ 2,5 kJ/kg/(g/kg)`.
+
+Le rapport est **≈ 2,5** : ajouter 1 g d'eau par kg d'air sec apporte environ **2,5 fois plus d'énergie** que chauffer l'air de 1 °C. C'est tout le poids de la **chaleur latente de vaporisation** (~2501 kJ/kg) : déplacer de l'humidité, c'est déplacer beaucoup d'énergie « cachée ». La distance `√(ΔT² + (3·ΔW)²)` approxime donc un **écart d'enthalpie** ; ses isolignes de score sont des ellipses allongées sur l'axe température (on tolère plus de dérive en °C qu'en g/kg pour la même note). C'est aussi pourquoi le score utilise l'**humidité absolue** (g/kg) et non l'humidité relative : c'est la grandeur qui porte l'enthalpie et la charge latente.
+
+**b) Le confort physiologique : pousse de 2,5 vers 3.**
+Le corps se refroidit surtout par **évaporation** (transpiration). Quand l'humidité absolue monte, cette évaporation est bridée → la même température « colle » et devient oppressante. Au-delà d'environ 60–70 % d'humidité relative apparaissent les risques de **moisissures, acariens, condensation** ; trop sec (< 30 %), c'est l'inconfort respiratoire. L'humidité a donc des effets de **santé du bâtiment**, pas seulement de ressenti — d'où un poids un peu plus sévère que le strict rapport énergétique.
+
+**c) La contrôlabilité : justifie de ne pas la sous-pondérer.**
+La température se corrige **vite et à faible coût** (chauffage, free cooling, ventilation traversante). L'humidité absolue est **lente et coûteuse** à changer (déshumidification, grosse charge latente, ou attente d'un air extérieur favorable). Une dérive hygrique est donc une déviation « plus grave » à gérer → la pénaliser plus fort incite à **agir tôt**, avant que le problème ne s'installe.
+
+> **En résumé** : le facteur 3 n'est pas tiré d'une équation unique. Il est calé sur le rapport enthalpique réel (~2,5), puis remonté légèrement (confort, santé, contrôlabilité). C'est une **heuristique de conception assumée**, pas une constante physique.
+
+### 5.5 Le plafond hors zone de confort
+
+Si la pièce sort du **polygone de Givoni** (frontière du confort réellement vivable), le score est **plafonné** (max 64, et réduit de ~28 %). Objectif : qu'un point ayant franchi une frontière — par exemple proche du centre en projection mais hors de la zone — ne puisse **jamais** afficher une note excellente. La frontière compte autant que la distance.
+
+### 5.6 Deux indicateurs, un seul à terme
+
+- **Score visuel (JS)** — celui décrit ci-dessus : une distance psychrométrique pondérée, immédiate et lisible sur le graphique.
+- **Score opérationnel (Python)** — part de 100 et applique des **pénalités** explicites (température hors cible, humidité relative hors bande, CO₂/COV au-delà de seuils doux puis durs).
+
+Objectif (voir [docs/scoring-and-givoni.md](docs/scoring-and-givoni.md)) : exposer le score Python dans `CockpitView` et l'afficher dans le panel, le score géométrique restant un **indicateur graphique secondaire**, pour éviter deux sources de vérité.
 
 ## 6. Méthode Givoni et référence extérieure 7 jours (Tpma)
 
