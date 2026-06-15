@@ -85,7 +85,7 @@ class MqttLiveSource:
 
         client = mqtt.Client()
         if self.config.username:
-            password = os.getenv(self.config.password_env) if self.config.password_env else None
+            password = self.config.password or (os.getenv(self.config.password_env) if self.config.password_env else None)
             client.username_pw_set(self.config.username, password)
         if self.config.tls:
             client.tls_set()

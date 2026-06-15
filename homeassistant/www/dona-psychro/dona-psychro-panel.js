@@ -464,9 +464,17 @@ const css = `
   .conn-row[hidden] { display: none !important; }
   .conn-field { display: grid; gap: 6px; }
   .conn-field label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-  .conn-field select {
+  .conn-field select, .conn-field input {
     border: 0; outline: 0; border-radius: 10px; background: rgba(8,16,22,.46); color: var(--text);
-    padding: 9px 10px; font: inherit; font-size: 12px;
+    padding: 9px 10px; font: inherit; font-size: 12px; width: 100%;
+  }
+  .conn-config { display: grid; gap: 10px; }
+  .conn-group { display: none; gap: 9px; padding: 11px; border-radius: 14px; border: 1px solid rgba(226,232,240,.11); background: rgba(255,255,255,.035); }
+  .conn-group.show { display: grid; }
+  .conn-hint { color: var(--muted); font-size: 10px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .conn-ha-note {
+    padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(125,211,252,.24);
+    background: rgba(125,211,252,.08); color: rgba(226,232,240,.86); font-size: 12px; line-height: 1.5;
   }
   .conn-result {
     padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(226,232,240,.12);
@@ -997,13 +1005,44 @@ const template = `
         <div class="config-body">
           <section class="config-pane active" data-pane="live">
             <div class="conn-status" id="conn-live-status"><i class="dot"></i><span>État inconnu</span></div>
+            <div class="conn-ha-note" id="conn-ha-note" hidden>En mode Home Assistant, le transport est la box (states + Recorder) — la source se configure dans Home Assistant, pas ici.</div>
+            <div class="conn-config" id="conn-config">
+              <div class="conn-field">
+                <label>Source de données</label>
+                <select id="conn-mode">
+                  <option value="file_memory">Fichier JSON + historique mémoire</option>
+                  <option value="influx">InfluxDB (live + historique)</option>
+                  <option value="mqtt_influx">MQTT live + historique InfluxDB</option>
+                  <option value="mqtt_memory">MQTT live + historique mémoire</option>
+                </select>
+              </div>
+              <div class="conn-group" data-group="file">
+                <div class="conn-field"><label>Chemin du fichier de valeurs</label><input id="cf-values" placeholder="examples/latest_values.json"></div>
+              </div>
+              <div class="conn-group" data-group="influx">
+                <div class="conn-field"><label>URL InfluxDB</label><input id="cf-influx-url" placeholder="http://localhost:8086"></div>
+                <div class="conn-field"><label>Organisation</label><input id="cf-influx-org" placeholder="dona"></div>
+                <div class="conn-field"><label>Bucket</label><input id="cf-influx-bucket" placeholder="homeassistant"></div>
+                <div class="conn-field"><label>Token <span class="conn-hint">(envoyé au serveur, jamais réaffiché ; vide = variable d'env)</span></label><input id="cf-influx-token" type="password" autocomplete="off" placeholder="•••••"></div>
+              </div>
+              <div class="conn-group" data-group="mqtt">
+                <div class="conn-field"><label>Hôte broker</label><input id="cf-mqtt-host" placeholder="127.0.0.1"></div>
+                <div class="conn-field"><label>Port</label><input id="cf-mqtt-port" type="number" placeholder="1883"></div>
+                <div class="conn-field"><label>Base topic</label><input id="cf-mqtt-topic" placeholder="dona"></div>
+                <div class="conn-field"><label>Utilisateur</label><input id="cf-mqtt-user" autocomplete="off" placeholder="(optionnel)"></div>
+                <div class="conn-field"><label>Mot de passe <span class="conn-hint">(jamais réaffiché)</span></label><input id="cf-mqtt-pass" type="password" autocomplete="off" placeholder="(optionnel)"></div>
+              </div>
+              <div class="config-actions">
+                <button class="toggle" type="button" id="conn-test-live">Tester</button>
+                <button class="toggle active" type="button" id="conn-apply">Appliquer la connexion</button>
+              </div>
+            </div>
             <div class="conn-rows">
-              <div class="conn-row"><span>Transport</span><strong id="conn-live-source">—</strong></div>
+              <div class="conn-row"><span>Transport actif</span><strong id="conn-live-source">—</strong></div>
               <div class="conn-row"><span>Dernier rafraîchissement</span><strong id="conn-live-refresh">—</strong></div>
               <div class="conn-row"><span>Détail</span><strong id="conn-live-detail">—</strong></div>
               <div class="conn-row conn-error" id="conn-live-error-row" hidden><span>Erreur</span><strong id="conn-live-error">—</strong></div>
             </div>
-            <div class="config-actions"><button class="toggle" type="button" id="conn-test-live">Tester la connexion</button></div>
           </section>
           <section class="config-pane" data-pane="history">
             <div class="conn-rows">
@@ -1425,6 +1464,8 @@ class DonaPsychroPanel extends HTMLElement {
     });
     this.$("conn-test-live")?.addEventListener("click", () => this.refreshConnectivity(true));
     this.$("conn-test-hist")?.addEventListener("click", () => this.testHistory());
+    this.$("conn-mode")?.addEventListener("change", () => this.updateConnGroups());
+    this.$("conn-apply")?.addEventListener("click", () => this.applyConnectivity());
     const chartWrap = this.shadowRoot.querySelector(".chart-wrap");
     chartWrap?.addEventListener("mousemove", event => this.updateChartTooltip(event), true);
     chartWrap?.addEventListener("pointermove", event => this.updateChartTooltip(event), true);
@@ -2919,6 +2960,7 @@ class DonaPsychroPanel extends HTMLElement {
   }
 
   showConfigModal() {
+    this._connEditing = false;
     this.switchConfigTab("live");
     this.refreshConnectivity();
     this.$("config-modal")?.classList.add("visible");
@@ -2957,6 +2999,8 @@ class DonaPsychroPanel extends HTMLElement {
     if (!this._portable) {
       const live = !!this._hass;
       this.setConnStatus(live ? "ok" : "warn", live ? "Home Assistant connecté" : "En attente de Home Assistant");
+      this.$("conn-config").hidden = true;
+      this.$("conn-ha-note").hidden = false;
       this.$("conn-live-source").textContent = "Home Assistant (states)";
       this.$("conn-live-refresh").textContent = "flux natif HA";
       this.$("conn-live-detail").textContent = `${this.rooms.filter(r => Number.isFinite(r.t)).length} entités actives`;
@@ -2990,12 +3034,90 @@ class DonaPsychroPanel extends HTMLElement {
       this.$("conn-hist-provider").textContent = this.providerLabel(info.history_provider);
       this.renderConnMapping(info.series || []);
       this.$("conn-pressure").textContent = `${Number(info.pressure_hpa ?? this.state.pressure).toFixed(1)} hPa`;
+      this.$("conn-ha-note").hidden = true;
+      this.$("conn-config").hidden = false;
+      if (!this._connEditing) this.prefillConnForm(info);
       this.generateInfluxSnippet();
       if (isTest) this.setNotice(health.ok ? "Hub joignable." : `Hub en erreur : ${health.last_error || "?"}`);
     } catch (error) {
       this.setConnStatus("err", "Hub injoignable");
       this.$("conn-live-detail").textContent = String(error.message || error);
       if (isTest) this.setNotice(`Hub injoignable : ${error.message || error}`);
+    }
+  }
+
+  // Prefill the config form from the server's resolved connectivity. Secrets
+  // (token/password) are intentionally never returned, so those inputs stay
+  // blank — leaving them empty keeps the value already held by the server.
+  prefillConnForm(info) {
+    const mode = info.mode && info.mode !== "custom" ? info.mode : "file_memory";
+    const modeSelect = this.$("conn-mode");
+    if (modeSelect) modeSelect.value = mode;
+    if (info.influx) {
+      this.$("cf-influx-url").value = info.influx.url || "";
+      this.$("cf-influx-bucket").value = info.influx.bucket || "";
+    }
+    if (info.mqtt) {
+      this.$("cf-mqtt-host").value = info.mqtt.host || "";
+      this.$("cf-mqtt-port").value = info.mqtt.port || "";
+      this.$("cf-mqtt-topic").value = info.mqtt.base_topic || "";
+    }
+    this.updateConnGroups();
+  }
+
+  updateConnGroups() {
+    const mode = this.$("conn-mode")?.value || "file_memory";
+    const groups = { file: mode === "file_memory", influx: mode === "influx" || mode === "mqtt_influx", mqtt: mode.startsWith("mqtt") };
+    this.shadowRoot.querySelectorAll(".conn-group").forEach(group => {
+      group.classList.toggle("show", !!groups[group.dataset.group]);
+    });
+    // Mark the form as being edited so periodic refreshes don't clobber input.
+    this._connEditing = true;
+  }
+
+  // POST the chosen source to the hub, which hot-swaps it on the running service.
+  async applyConnectivity() {
+    if (!this._portable) return;
+    const mode = this.$("conn-mode")?.value || "file_memory";
+    const spec = { mode, pressure_hpa: this.state.pressure };
+    if (mode === "file_memory") {
+      spec.values_path = this.$("cf-values")?.value.trim() || "examples/latest_values.json";
+    }
+    if (mode === "influx" || mode === "mqtt_influx") {
+      spec.influx = {
+        url: this.$("cf-influx-url")?.value.trim() || undefined,
+        org: this.$("cf-influx-org")?.value.trim() || undefined,
+        bucket: this.$("cf-influx-bucket")?.value.trim() || undefined,
+        token: this.$("cf-influx-token")?.value || undefined
+      };
+    }
+    if (mode === "mqtt_influx" || mode === "mqtt_memory") {
+      spec.mqtt = {
+        host: this.$("cf-mqtt-host")?.value.trim() || undefined,
+        port: Number(this.$("cf-mqtt-port")?.value) || undefined,
+        base_topic: this.$("cf-mqtt-topic")?.value.trim() || undefined,
+        username: this.$("cf-mqtt-user")?.value.trim() || undefined,
+        password: this.$("cf-mqtt-pass")?.value || undefined
+      };
+    }
+    this.setNotice("Application de la connexion…");
+    try {
+      const response = await fetch("/api/connectivity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(spec)
+      });
+      const info = await response.json();
+      if (!response.ok || info.error) throw new Error(info.error || `HTTP ${response.status}`);
+      this._connEditing = false;
+      // clear secret inputs once accepted (the server now holds them)
+      if (this.$("cf-influx-token")) this.$("cf-influx-token").value = "";
+      if (this.$("cf-mqtt-pass")) this.$("cf-mqtt-pass").value = "";
+      this.setNotice(`Source appliquée : ${this.sourceLabel(info.live_source)}.`);
+      this.refreshConnectivity();
+      this.loadCockpitHistory();
+    } catch (error) {
+      this.setNotice(`Échec de la connexion : ${error.message || error}`);
     }
   }
 
@@ -3359,7 +3481,7 @@ ${seriesBlock}`;
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606150014";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606150015";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }

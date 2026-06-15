@@ -137,6 +137,9 @@ class MqttConfig:
     username: str | None = None
     password_env: str | None = None
     tls: bool = False
+    # In-memory password set via the panel (POST /api/connectivity); never read
+    # from the YAML file and never serialized back out.
+    password: str | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> "MqttConfig | None":

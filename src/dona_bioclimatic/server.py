@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import queue
 import threading
 from datetime import datetime, timezone
@@ -33,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .config_schema import SiteConfig, load_site_config
+from .config_schema import InfluxConfig, MqttConfig, SiteConfig, load_site_config
 from .runtime import MeasurementStore, build_cockpit_view
 from .sources import FileLiveSource, HistoryProvider, LiveSource, MemoryHistoryProvider
 
@@ -120,6 +121,25 @@ class CockpitService:
     def is_stopped(self) -> bool:
         return self._stop.is_set()
 
+    def reconfigure(self, live_source: LiveSource, history_provider: HistoryProvider, pressure_hpa: float) -> None:
+        """Hot-swap the live source / history backend on the running service.
+
+        Stops a previous push source (MQTT), swaps the references, starts the new
+        push source, and refreshes immediately so the panel reflects the change.
+        """
+        old = self.live_source
+        if hasattr(old, "stop"):
+            try:
+                old.stop()
+            except Exception:
+                pass
+        self.history_provider = history_provider
+        self.pressure_hpa = pressure_hpa
+        self.live_source = live_source
+        if hasattr(live_source, "start"):
+            live_source.start()
+        self.refresh()
+
     def start(self) -> None:
         # Push sources (MQTT) need their network loop running before the first read.
         if hasattr(self.live_source, "start"):
@@ -154,9 +174,18 @@ class CockpitService:
         site = self.site
         with self._lock:
             series = sorted(self._store.values.keys())
+        live_name = type(self.live_source).__name__
+        history_name = type(self.history_provider).__name__
+        mode = {
+            ("FileLiveSource", "MemoryHistoryProvider"): "file_memory",
+            ("InfluxLiveSource", "InfluxHistoryProvider"): "influx",
+            ("MqttLiveSource", "InfluxHistoryProvider"): "mqtt_influx",
+            ("MqttLiveSource", "MemoryHistoryProvider"): "mqtt_memory",
+        }.get((live_name, history_name), "custom")
         return {
-            "live_source": type(self.live_source).__name__,
-            "history_provider": type(self.history_provider).__name__,
+            "mode": mode,
+            "live_source": live_name,
+            "history_provider": history_name,
             "pressure_hpa": self.pressure_hpa,
             "refresh_seconds": self.refresh_seconds,
             "mqtt": (
@@ -276,6 +305,21 @@ def _make_handler(service: CockpitService):
 
         do_HEAD = do_GET  # noqa: N815
 
+        def do_POST(self) -> None:  # noqa: N802
+            if urlparse(self.path).path != "/api/connectivity":
+                self._send(404, b"Not found", "text/plain; charset=utf-8")
+                return
+            length = int(self.headers.get("Content-Length", 0) or 0)
+            raw = self.rfile.read(length) if length else b"{}"
+            try:
+                spec = json.loads(raw or b"{}")
+                live, history, pressure = build_sources_from_spec(service.site, spec)
+                service.reconfigure(live, history, pressure)
+            except Exception as exc:  # bad spec / unreachable backend -> 400, service untouched on parse error
+                self._send_json({"error": str(exc)}, status=400)
+                return
+            self._send_json(service.connectivity())
+
         def log_message(self, fmt: str, *args) -> None:  # quieter terminal
             return
 
@@ -305,9 +349,67 @@ def build_service(
 
 
 def _influx_token_present(site: SiteConfig) -> bool:
-    import os
-
     return bool(os.getenv(site.influx.token_env)) if site.influx else False
+
+
+def build_sources_from_spec(site: SiteConfig, spec: dict) -> tuple[LiveSource, HistoryProvider, float]:
+    """Build (live_source, history_provider, pressure) from a panel POST spec.
+
+    The spec's `mode` chooses the live+history pair; `influx`/`mqtt` blocks carry
+    connection details. Secrets (Influx token, MQTT password) are used to build
+    in-memory clients and are never echoed back by /api/connectivity.
+    """
+    mode = str(spec.get("mode", "file_memory"))
+    pressure = float(spec.get("pressure_hpa", 1013.25) or 1013.25)
+    influx_block = spec.get("influx") or {}
+    mqtt_block = spec.get("mqtt") or {}
+
+    def influx_client():
+        from .influx import InfluxClient
+
+        config = InfluxConfig(
+            url=str(influx_block.get("url") or site.influx.url),
+            org=str(influx_block.get("org") or site.influx.org),
+            bucket=str(influx_block.get("bucket") or site.influx.bucket),
+            token_env=site.influx.token_env,
+            default_window=site.influx.default_window,
+            verify_ssl=bool(influx_block.get("verify_ssl", site.influx.verify_ssl)),
+        )
+        token = influx_block.get("token") or os.getenv(config.token_env)
+        return InfluxClient(config, token=token)
+
+    def mqtt_source():
+        from .mqtt import MqttLiveSource
+
+        config = MqttConfig(
+            host=str(mqtt_block.get("host") or "127.0.0.1"),
+            port=int(mqtt_block.get("port") or 1883),
+            base_topic=str(mqtt_block.get("base_topic") or "dona").rstrip("/"),
+            username=(mqtt_block.get("username") or None),
+            password=(mqtt_block.get("password") or None),
+            tls=bool(mqtt_block.get("tls", False)),
+        )
+        return MqttLiveSource(config)
+
+    if mode == "influx":
+        from .influx import InfluxHistoryProvider, InfluxLiveSource
+
+        client = influx_client()
+        return InfluxLiveSource(site, client=client), InfluxHistoryProvider(site, client=client), pressure
+    if mode in ("mqtt_influx", "mqtt_memory"):
+        live = mqtt_source()
+        if mode == "mqtt_influx":
+            from .influx import InfluxHistoryProvider
+
+            history: HistoryProvider = InfluxHistoryProvider(site, client=influx_client())
+        else:
+            history = MemoryHistoryProvider()
+        return live, history, pressure
+    # default: file mode with the in-memory ring buffer
+    values_path = spec.get("values_path")
+    if not values_path:
+        raise ValueError("Le mode Fichier requiert un chemin (values_path).")
+    return FileLiveSource(Path(values_path)), MemoryHistoryProvider(), pressure
 
 
 def _select_history_provider(site: SiteConfig, history: str) -> HistoryProvider:
