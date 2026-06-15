@@ -452,6 +452,30 @@ const css = `
   .conn-status.ok { color: #34d399; border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.1); }
   .conn-status.err { color: #fb7185; border-color: rgba(251,113,133,.4); background: rgba(251,113,133,.1); }
   .conn-status.warn { color: #fbbf24; border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.1); }
+  .conn-endpoints {
+    display: grid; gap: 7px; padding: 11px 13px; border-radius: 12px;
+    border: 1px solid rgba(125,211,252,.24); background: rgba(125,211,252,.06);
+  }
+  .conn-endpoints-label { color: #bae6fd; font-size: 11.5px; line-height: 1.4; }
+  .conn-endpoint-row { display: flex; align-items: center; gap: 8px; }
+  .conn-endpoint-row span { color: var(--muted); font-size: 11px; min-width: 64px; }
+  .conn-endpoint-row code {
+    flex: 1; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--text); background: rgba(8,16,22,.45); border-radius: 8px; padding: 6px 9px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .conn-profiles { display: grid; gap: 8px; }
+  .conn-profile {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(226,232,240,.13); background: rgba(255,255,255,.035);
+  }
+  .conn-profile.active { border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.07); }
+  .conn-profile-info { display: grid; gap: 3px; min-width: 0; }
+  .conn-profile-name { font-size: 12.5px; font-weight: 600; }
+  .conn-profile-summary { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conn-profile-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .conn-profile-actions .toggle.active { color: #34d399; border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.1); }
+  .conn-profiles-empty { padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(226,232,240,.12); background: rgba(8,16,22,.4); color: var(--muted); font-size: 12px; }
   .conn-rows { display: grid; gap: 7px; }
   .conn-row {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -1057,13 +1081,21 @@ const template = `
           <section class="config-pane active" data-pane="live">
             <div class="conn-status" id="conn-live-status"><i class="dot"></i><span>État inconnu</span></div>
             <div class="conn-ha-note" id="conn-ha-note" hidden>En mode Home Assistant, le transport est la box (states + Recorder) — la source se configure dans Home Assistant, pas ici.</div>
+            <div class="conn-endpoints" id="conn-live-endpoints">
+              <div class="conn-endpoints-label">API de ce hub — à renseigner comme « Système Dona distant (API) » dans un autre hub</div>
+              <div class="conn-endpoint-row"><span>Live (SSE)</span><code id="ep-stream-url">—</code><button class="toggle" type="button" data-copy="ep-stream-url">Copier</button></div>
+            </div>
+            <div class="conn-mapping-head">Sources live enregistrées — une seule active à la fois</div>
+            <div class="conn-profiles" id="conn-live-profiles"></div>
             <div class="conn-config" id="conn-config">
+              <div class="conn-field"><label>Nom du profil</label><input id="cf-live-name" placeholder="Ex. Capteurs du salon"></div>
               <div class="conn-field">
                 <label>Source live</label>
                 <select id="conn-live-select">
                   <option value="file">Fichier JSON</option>
                   <option value="mqtt">MQTT (push temps réel)</option>
                   <option value="history">Basé sur l'historique récent</option>
+                  <option value="remote">Système Dona distant (API)</option>
                 </select>
               </div>
               <div class="conn-group" data-group="live-file">
@@ -1076,10 +1108,14 @@ const template = `
                 <div class="conn-field"><label>Utilisateur</label><input id="cf-mqtt-user" autocomplete="off" placeholder="(optionnel)"></div>
                 <div class="conn-field"><label>Mot de passe <span class="conn-hint">(jamais réaffiché)</span></label><input id="cf-mqtt-pass" type="password" autocomplete="off" placeholder="(optionnel)"></div>
               </div>
+              <div class="conn-group" data-group="live-remote">
+                <div class="conn-field"><label>URL du système Dona distant</label><input id="cf-live-remote-url" placeholder="http://192.168.1.50:8770"></div>
+              </div>
               <div class="conn-note" data-group="live-history" hidden>Le live reprend le backend choisi dans l'onglet <strong>Historique</strong> (sa valeur la plus récente). Idéal avec InfluxDB ; ajoutez MQTT pour un live plus frais tout en gardant InfluxDB en historique.</div>
               <div class="config-actions">
+                <button class="toggle" type="button" id="conn-new-live">Nouveau profil</button>
                 <button class="toggle" type="button" id="conn-test-live">Tester</button>
-                <button class="toggle active" type="button" id="conn-apply">Appliquer la connexion</button>
+                <button class="toggle active" type="button" id="conn-save-live">Enregistrer le profil</button>
               </div>
             </div>
             <div class="conn-rows">
@@ -1090,13 +1126,21 @@ const template = `
             </div>
           </section>
           <section class="config-pane" data-pane="history">
+            <div class="conn-endpoints" id="conn-hist-endpoints">
+              <div class="conn-endpoints-label">API de ce hub — à renseigner comme « Système Dona distant (API) » dans un autre hub</div>
+              <div class="conn-endpoint-row"><span>Historique</span><code id="ep-history-url">—</code><button class="toggle" type="button" data-copy="ep-history-url">Copier</button></div>
+            </div>
+            <div class="conn-mapping-head">Sources d'historique enregistrées — une seule active à la fois</div>
+            <div class="conn-profiles" id="conn-hist-profiles"></div>
             <div class="conn-config" id="conn-hist-config">
+              <div class="conn-field"><label>Nom du profil</label><input id="cf-hist-name" placeholder="Ex. InfluxDB local"></div>
               <div class="conn-field">
                 <label>Source d'historique</label>
                 <select id="conn-hist-select">
                   <option value="memory">Mémoire (tampon circulaire)</option>
                   <option value="influx">InfluxDB</option>
                   <option value="file">Fichier d'historique (JSON)</option>
+                  <option value="remote">Système Dona distant (API)</option>
                 </select>
               </div>
               <div class="conn-group" data-group="hist-influx">
@@ -1107,6 +1151,9 @@ const template = `
               </div>
               <div class="conn-group" data-group="hist-file">
                 <div class="conn-field"><label>Fichier d'historique (JSON)</label><div class="conn-file"><input id="cf-history-path" placeholder="/data/dona_history.json"><button class="toggle" type="button" data-browse="cf-history-path">Parcourir</button></div></div>
+              </div>
+              <div class="conn-group" data-group="hist-remote">
+                <div class="conn-field"><label>URL du système Dona distant</label><input id="cf-hist-remote-url" placeholder="http://192.168.1.50:8770"></div>
               </div>
               <div class="conn-note" data-group="hist-memory">La mémoire accumule l'historique observé depuis le démarrage du serveur — sans dépendance, mais perdu au redémarrage.</div>
               <div class="conn-field">
@@ -1119,8 +1166,9 @@ const template = `
                 </select>
               </div>
               <div class="config-actions">
+                <button class="toggle" type="button" id="conn-new-hist">Nouveau profil</button>
                 <button class="toggle" type="button" id="conn-test-hist">Tester l'historique</button>
-                <button class="toggle active" type="button" id="conn-apply-hist">Appliquer la connexion</button>
+                <button class="toggle active" type="button" id="conn-save-hist">Enregistrer le profil</button>
               </div>
             </div>
             <div class="conn-rows">
@@ -1136,6 +1184,11 @@ const template = `
                 <span class="conn-hint" id="map-discover-status"></span>
               </div>
               <div class="map-ref-body" id="map-ref-body" hidden></div>
+              <div class="config-actions" style="justify-content:flex-start">
+                <button class="toggle" type="button" id="map-import-remote">Importer un système Dona distant</button>
+                <input id="map-remote-url" placeholder="http://192.168.1.50:8770" style="flex:1; min-width:160px; border:0; outline:0; border-radius:10px; background:rgba(8,16,22,.46); color:var(--text); padding:9px 10px; font:inherit; font-size:12px;">
+                <span class="conn-hint" id="map-import-status"></span>
+              </div>
             </div>
             <div class="conn-mapping-head">Espaces &amp; métriques — liez les séries source à <code>&lt;espace&gt;.&lt;métrique&gt;</code> et catégorisez</div>
             <div class="map-spaces" id="map-spaces"></div>
@@ -1554,14 +1607,22 @@ class DonaPsychroPanel extends HTMLElement {
     this.$("conn-test-hist")?.addEventListener("click", () => this.testHistory());
     this.$("conn-live-select")?.addEventListener("change", () => this.updateConnGroups());
     this.$("conn-hist-select")?.addEventListener("change", () => this.updateConnGroups());
-    this.$("conn-apply")?.addEventListener("click", () => this.applyConnectivity());
-    this.$("conn-apply-hist")?.addEventListener("click", () => this.applyConnectivity());
+    this.$("conn-new-live")?.addEventListener("click", () => this.newProfile("live"));
+    this.$("conn-new-hist")?.addEventListener("click", () => this.newProfile("history"));
+    this.$("conn-save-live")?.addEventListener("click", () => this.saveProfile("live"));
+    this.$("conn-save-hist")?.addEventListener("click", () => this.saveProfile("history"));
+    this.$("conn-live-profiles")?.addEventListener("click", event => this.onProfileListClick(event));
+    this.$("conn-hist-profiles")?.addEventListener("click", event => this.onProfileListClick(event));
+    this.shadowRoot.querySelectorAll("[data-copy]").forEach(btn => {
+      btn.addEventListener("click", () => this.copyEndpoint(btn.dataset.copy));
+    });
     this.shadowRoot.querySelectorAll("[data-browse]").forEach(btn => {
       btn.addEventListener("click", () => this.openBrowser(btn.dataset.browse));
     });
     this.$("conn-browser-up")?.addEventListener("click", () => this.browseTo(this._browseParent));
     this.$("conn-browser-close")?.addEventListener("click", () => { this.$("conn-browser").hidden = true; });
     this.$("map-discover")?.addEventListener("click", () => this.discoverInflux());
+    this.$("map-import-remote")?.addEventListener("click", () => this.importRemoteMapping());
     this.$("map-add-space")?.addEventListener("click", () => this.addMapSpace());
     this.$("map-apply")?.addEventListener("click", () => this.applyMapping());
     this.$("map-spaces")?.addEventListener("click", event => this.onMapSpacesClick(event));
@@ -3116,13 +3177,22 @@ class DonaPsychroPanel extends HTMLElement {
       if (isTest) this.setNotice(live ? "Home Assistant joignable." : "Home Assistant indisponible.");
       return;
     }
+    const origin = window.location.origin;
+    if (this.$("ep-stream-url")) this.$("ep-stream-url").textContent = `${origin}/api/stream`;
+    if (this.$("ep-history-url")) this.$("ep-history-url").textContent = `${origin}/api/history`;
     try {
       const response = await fetch("/api/connectivity", { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const info = await response.json();
       this._connectivity = info;
       const health = info.health || {};
-      this.setConnStatus(health.ok ? "ok" : "err", health.ok ? "Hub connecté" : "Hub en erreur");
+      if (!health.ok) {
+        this.setConnStatus("err", `Hub en erreur${health.last_error ? " : " + health.last_error : ""}`);
+      } else if (info.status === "portable") {
+        this.setConnStatus("warn", "Mode portable (données fixes)");
+      } else {
+        this.setConnStatus("ok", "Connecté (source live/historique distante)");
+      }
       this.$("conn-live-source").textContent = this.sourceLabel(info.live_source);
       this.$("conn-live-refresh").textContent = health.last_refresh
         ? new Date(health.last_refresh).toLocaleTimeString("fr-FR")
@@ -3132,7 +3202,9 @@ class DonaPsychroPanel extends HTMLElement {
           ? `${info.mqtt.host}:${info.mqtt.port} · ${info.mqtt.base_topic}/#`
           : info.live === "history" && info.influx
             ? `historique InfluxDB · ${info.influx.bucket}`
-            : `${(info.series || []).length} séries normalisées`;
+            : info.live_source === "DonaRemoteLiveSource" && info.remote
+              ? `système Dona distant · ${info.remote.url}`
+              : `${(info.series || []).length} séries normalisées`;
       const errorRow = this.$("conn-live-error-row");
       errorRow.hidden = !health.last_error;
       if (health.last_error) this.$("conn-live-error").textContent = health.last_error;
@@ -3142,7 +3214,14 @@ class DonaPsychroPanel extends HTMLElement {
       this.$("conn-ha-note").hidden = true;
       this.$("conn-config").hidden = false;
       this.$("conn-hist-config").hidden = false;
-      if (!this._connEditing) this.prefillConnForm(info);
+      this.renderProfileList("live", info.live_profiles || [], info.active_live);
+      this.renderProfileList("history", info.history_profiles || [], info.active_history);
+      if (!this._connEditing) {
+        const activeLive = (info.live_profiles || []).find(p => p.id === info.active_live);
+        const activeHistory = (info.history_profiles || []).find(p => p.id === info.active_history);
+        this.loadProfileSpecIntoForm("live", activeLive);
+        this.loadProfileSpecIntoForm("history", activeHistory);
+      }
       this.generateInfluxSnippet();
       if (isTest) this.setNotice(health.ok ? "Hub joignable." : `Hub en erreur : ${health.last_error || "?"}`);
     } catch (error) {
@@ -3152,22 +3231,54 @@ class DonaPsychroPanel extends HTMLElement {
     }
   }
 
-  // Prefill the form from the server's resolved connectivity. Live and history
-  // are independent selectors. Secrets (token/password) are never returned, so
-  // those inputs stay blank — leaving them empty keeps the server's value.
-  prefillConnForm(info) {
-    const liveSelect = this.$("conn-live-select");
-    if (liveSelect) liveSelect.value = info.live || "file";
-    const histSelect = this.$("conn-hist-select");
-    if (histSelect) histSelect.value = info.history || "memory";
-    if (info.influx) {
-      this.$("cf-influx-url").value = info.influx.url || "";
-      this.$("cf-influx-bucket").value = info.influx.bucket || "";
+  // Load a saved profile's spec into the live/history form (used to prefill the
+  // active profile, or when the user clicks "Modifier" on a saved one). Secrets
+  // (token/password) are never returned, so those inputs stay blank — leaving
+  // them empty keeps the server's stored value on save.
+  loadProfileSpecIntoForm(kind, profile) {
+    const spec = profile?.spec || {};
+    if (kind === "live") {
+      if (this.$("cf-live-name")) this.$("cf-live-name").value = profile?.name || "";
+      const select = this.$("conn-live-select");
+      if (select) select.value = spec.live || "file";
+      if (this.$("cf-values")) this.$("cf-values").value = spec.values_path || "examples/latest_values.json";
+      if (this.$("cf-mqtt-host")) this.$("cf-mqtt-host").value = spec.mqtt?.host || "";
+      if (this.$("cf-mqtt-port")) this.$("cf-mqtt-port").value = spec.mqtt?.port || "";
+      if (this.$("cf-mqtt-topic")) this.$("cf-mqtt-topic").value = spec.mqtt?.base_topic || "";
+      if (this.$("cf-mqtt-user")) this.$("cf-mqtt-user").value = spec.mqtt?.username || "";
+      if (this.$("cf-live-remote-url")) this.$("cf-live-remote-url").value = spec.remote?.url || "";
+    } else {
+      if (this.$("cf-hist-name")) this.$("cf-hist-name").value = profile?.name || "";
+      const select = this.$("conn-hist-select");
+      if (select) select.value = spec.history || "memory";
+      if (this.$("cf-influx-url")) this.$("cf-influx-url").value = spec.influx?.url || "";
+      if (this.$("cf-influx-org")) this.$("cf-influx-org").value = spec.influx?.org || "";
+      if (this.$("cf-influx-bucket")) this.$("cf-influx-bucket").value = spec.influx?.bucket || "";
+      if (this.$("cf-history-path")) this.$("cf-history-path").value = spec.history_path || "";
+      if (this.$("cf-hist-remote-url")) this.$("cf-hist-remote-url").value = spec.remote?.url || "";
     }
-    if (info.mqtt) {
-      this.$("cf-mqtt-host").value = info.mqtt.host || "";
-      this.$("cf-mqtt-port").value = info.mqtt.port || "";
-      this.$("cf-mqtt-topic").value = info.mqtt.base_topic || "";
+    this._editingProfile = this._editingProfile || {};
+    this._editingProfile[kind] = profile?.id || null;
+    this.updateConnGroups();
+  }
+
+  // Clear the form to start a new (unsaved) profile for the given kind.
+  newProfile(kind) {
+    this._editingProfile = this._editingProfile || {};
+    this._editingProfile[kind] = null;
+    if (kind === "live") {
+      if (this.$("cf-live-name")) this.$("cf-live-name").value = "";
+      if (this.$("conn-live-select")) this.$("conn-live-select").value = "file";
+      if (this.$("cf-values")) this.$("cf-values").value = "examples/latest_values.json";
+      ["cf-mqtt-host", "cf-mqtt-port", "cf-mqtt-topic", "cf-mqtt-user", "cf-mqtt-pass", "cf-live-remote-url"].forEach(id => {
+        if (this.$(id)) this.$(id).value = "";
+      });
+    } else {
+      if (this.$("cf-hist-name")) this.$("cf-hist-name").value = "";
+      if (this.$("conn-hist-select")) this.$("conn-hist-select").value = "memory";
+      ["cf-influx-url", "cf-influx-org", "cf-influx-bucket", "cf-influx-token", "cf-history-path", "cf-hist-remote-url"].forEach(id => {
+        if (this.$(id)) this.$(id).value = "";
+      });
     }
     this.updateConnGroups();
   }
@@ -3179,9 +3290,11 @@ class DonaPsychroPanel extends HTMLElement {
       "live-file": live === "file",
       "mqtt": live === "mqtt",
       "live-history": live === "history",
+      "live-remote": live === "remote",
       "hist-influx": history === "influx",
       "hist-file": history === "file",
-      "hist-memory": history === "memory"
+      "hist-memory": history === "memory",
+      "hist-remote": history === "remote"
     };
     this.shadowRoot.querySelectorAll(".conn-group, .conn-note[data-group]").forEach(node => {
       const show = !!visible[node.dataset.group];
@@ -3192,12 +3305,104 @@ class DonaPsychroPanel extends HTMLElement {
     this._connEditing = true;
   }
 
-  // POST the chosen live source + history backend; the hub hot-swaps them.
-  async applyConnectivity() {
-    if (!this._portable) return;
+  // Render the saved profiles for a kind ("live"/"history") as cards with
+  // Activer/Modifier/Supprimer actions — exactly one profile is active.
+  renderProfileList(kind, profiles, activeId) {
+    const container = this.$(kind === "live" ? "conn-live-profiles" : "conn-hist-profiles");
+    if (!container) return;
+    if (!profiles.length) {
+      container.innerHTML = "<div class=\"conn-profiles-empty\">Aucun profil enregistré.</div>";
+      return;
+    }
+    container.innerHTML = profiles.map(profile => {
+      const active = profile.id === activeId;
+      const pendingDelete = this._pendingDelete === `${kind}:${profile.id}`;
+      return `
+        <div class="conn-profile ${active ? "active" : ""}">
+          <div class="conn-profile-info">
+            <div class="conn-profile-name">${this.escAttr(profile.name || "Profil")}</div>
+            <div class="conn-profile-summary">${this.escAttr(this.profileSummary(kind, profile.spec || {}))}</div>
+          </div>
+          <div class="conn-profile-actions">
+            <button class="toggle ${active ? "active" : ""}" type="button" data-activate="${kind}:${this.escAttr(profile.id)}" ${active ? "disabled" : ""}>${active ? "Actif" : "Activer"}</button>
+            <button class="toggle" type="button" data-edit="${kind}:${this.escAttr(profile.id)}">Modifier</button>
+            <button class="toggle" type="button" data-delete="${kind}:${this.escAttr(profile.id)}">${pendingDelete ? "Confirmer ?" : "Supprimer"}</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  profileSummary(kind, spec) {
+    if (kind === "live") {
+      switch (spec.live) {
+        case "mqtt": return `MQTT · ${spec.mqtt?.host || "?"}:${spec.mqtt?.port || "?"} · ${spec.mqtt?.base_topic || ""}/#`;
+        case "history": return "Basé sur l'historique récent";
+        case "remote": return `Système Dona distant · ${spec.remote?.url || "?"}`;
+        default: return `Fichier JSON · ${spec.values_path || "examples/latest_values.json"}`;
+      }
+    }
+    switch (spec.history) {
+      case "influx": return `InfluxDB · ${spec.influx?.bucket || "?"}`;
+      case "file": return `Fichier · ${spec.history_path || "?"}`;
+      case "remote": return `Système Dona distant · ${spec.remote?.url || "?"}`;
+      default: return "Mémoire (tampon circulaire)";
+    }
+  }
+
+  onProfileListClick(event) {
+    const activate = event.target.closest("[data-activate]");
+    const edit = event.target.closest("[data-edit]");
+    const del = event.target.closest("[data-delete]");
+    const target = activate || edit || del;
+    if (!target) return;
+    const [kind, id] = (activate?.dataset.activate || edit?.dataset.edit || del?.dataset.delete).split(":");
+    if (activate) this.activateProfile(kind, id);
+    else if (edit) this.editProfile(kind, id);
+    else if (del) this.confirmDeleteProfile(kind, id);
+  }
+
+  // Two-click delete (avoids window.confirm, which freezes inside the HA
+  // shadow DOM / automated browser contexts): first click arms the button
+  // ("Confirmer ?") for 4s, second click within that window deletes.
+  confirmDeleteProfile(kind, id) {
+    const key = `${kind}:${id}`;
+    if (this._pendingDelete === key) {
+      window.clearTimeout(this._pendingDeleteTimer);
+      this._pendingDelete = null;
+      this.deleteProfile(kind, id);
+      return;
+    }
+    this._pendingDelete = key;
+    window.clearTimeout(this._pendingDeleteTimer);
+    this._pendingDeleteTimer = window.setTimeout(() => {
+      this._pendingDelete = null;
+      const info = this._connectivity || {};
+      this.renderProfileList("live", info.live_profiles || [], info.active_live);
+      this.renderProfileList("history", info.history_profiles || [], info.active_history);
+    }, 4000);
+    const info = this._connectivity || {};
+    this.renderProfileList("live", info.live_profiles || [], info.active_live);
+    this.renderProfileList("history", info.history_profiles || [], info.active_history);
+  }
+
+  editProfile(kind, id) {
+    const info = this._connectivity || {};
+    const profiles = (kind === "live" ? info.live_profiles : info.history_profiles) || [];
+    const profile = profiles.find(p => p.id === id);
+    if (!profile) return;
+    this.loadProfileSpecIntoForm(kind, profile);
+  }
+
+  copyEndpoint(id) {
+    const text = this.$(id)?.textContent || "";
+    navigator.clipboard?.writeText(text)
+      .then(() => this.setNotice("URL copiée."))
+      .catch(() => this.setNotice("Copie impossible, sélection manuelle disponible."));
+  }
+
+  collectLiveSpec() {
     const live = this.$("conn-live-select")?.value || "file";
-    const history = this.$("conn-hist-select")?.value || "memory";
-    const spec = { live, history, pressure_hpa: this.state.pressure };
+    const spec = { live, pressure_hpa: this.state.pressure };
     if (live === "file") spec.values_path = this.$("cf-values")?.value.trim() || "examples/latest_values.json";
     if (live === "mqtt") {
       spec.mqtt = {
@@ -3208,6 +3413,15 @@ class DonaPsychroPanel extends HTMLElement {
         password: this.$("cf-mqtt-pass")?.value || undefined
       };
     }
+    if (live === "remote") {
+      spec.remote = { url: this.$("cf-live-remote-url")?.value.trim() || undefined };
+    }
+    return spec;
+  }
+
+  collectHistorySpec() {
+    const history = this.$("conn-hist-select")?.value || "memory";
+    const spec = { history, pressure_hpa: this.state.pressure };
     if (history === "influx") {
       spec.influx = {
         url: this.$("cf-influx-url")?.value.trim() || undefined,
@@ -3217,23 +3431,120 @@ class DonaPsychroPanel extends HTMLElement {
       };
     }
     if (history === "file") spec.history_path = this.$("cf-history-path")?.value.trim() || undefined;
-    this.setNotice("Application de la connexion…");
+    if (history === "remote") {
+      spec.remote = { url: this.$("cf-hist-remote-url")?.value.trim() || undefined };
+    }
+    return spec;
+  }
+
+  // Save the current form as a profile (new, or update the one being edited).
+  // Saving does not activate it — use "Activer" on the profile card for that.
+  async saveProfile(kind) {
+    if (!this._portable) return;
+    const spec = kind === "live" ? this.collectLiveSpec() : this.collectHistorySpec();
+    const nameInput = this.$(kind === "live" ? "cf-live-name" : "cf-hist-name");
+    const name = nameInput?.value.trim() || (kind === "live" ? "Source live" : "Source historique");
+    const profile = { name, spec };
+    const editingId = (this._editingProfile || {})[kind];
+    if (editingId) profile.id = editingId;
+    this.setNotice("Enregistrement du profil…");
     try {
       const response = await fetch("/api/connectivity", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(spec)
+        body: JSON.stringify({ action: "save_profile", kind, profile })
+      });
+      const info = await response.json();
+      if (!response.ok || info.error) throw new Error(info.error || `HTTP ${response.status}`);
+      this._editingProfile = this._editingProfile || {};
+      this._editingProfile[kind] = info.saved_id;
+      if (this.$("cf-influx-token")) this.$("cf-influx-token").value = "";
+      if (this.$("cf-mqtt-pass")) this.$("cf-mqtt-pass").value = "";
+      this.setNotice(`Profil enregistré : ${name}.`);
+      this._connEditing = false;
+      this.refreshConnectivity();
+    } catch (error) {
+      this.setNotice(`Échec de l'enregistrement : ${error.message || error}`);
+    }
+  }
+
+  // Make a saved profile the active live/history source; the hub hot-swaps it.
+  async activateProfile(kind, id) {
+    if (!this._portable) return;
+    this.setNotice("Activation du profil…");
+    try {
+      const response = await fetch("/api/connectivity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "activate_profile", kind, id, pressure_hpa: this.state.pressure })
       });
       const info = await response.json();
       if (!response.ok || info.error) throw new Error(info.error || `HTTP ${response.status}`);
       this._connEditing = false;
-      if (this.$("cf-influx-token")) this.$("cf-influx-token").value = "";
-      if (this.$("cf-mqtt-pass")) this.$("cf-mqtt-pass").value = "";
-      this.setNotice(`Source appliquée : ${this.sourceLabel(info.live_source)} · ${this.providerLabel(info.history_provider)}.`);
+      this.setNotice(`Profil activé : ${this.sourceLabel(info.live_source)} · ${this.providerLabel(info.history_provider)}.`);
       this.refreshConnectivity();
       this.loadCockpitHistory();
     } catch (error) {
-      this.setNotice(`Échec de la connexion : ${error.message || error}`);
+      this.setNotice(`Échec de l'activation : ${error.message || error}`);
+    }
+  }
+
+  async deleteProfile(kind, id) {
+    if (!this._portable) return;
+    try {
+      const response = await fetch("/api/connectivity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete_profile", kind, id })
+      });
+      const info = await response.json();
+      if (!response.ok || info.error) throw new Error(info.error || `HTTP ${response.status}`);
+      this.setNotice("Profil supprimé.");
+      this._connEditing = false;
+      this.refreshConnectivity();
+      this.loadCockpitHistory();
+    } catch (error) {
+      this.setNotice(`Échec de la suppression : ${error.message || error}`);
+    }
+  }
+
+  // Import another Dona node's already-normalized spaces (GET /api/mapping
+  // proxied through /api/remote-mapping) into the mapping editor — no remapping
+  // needed since the remote node already exposes `<space>.<metric>` keys.
+  async importRemoteMapping() {
+    if (!this._portable) return;
+    const url = this.$("map-remote-url")?.value.trim();
+    const status = this.$("map-import-status");
+    if (!url) {
+      if (status) status.textContent = "Indiquez l'URL du système distant.";
+      return;
+    }
+    if (status) status.textContent = "Import en cours…";
+    try {
+      const response = await fetch("/api/remote-mapping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url })
+      });
+      const data = await response.json();
+      if (!response.ok || data.error) throw new Error(data.error || `HTTP ${response.status}`);
+      this.syncMappingDraft();
+      const existingKeys = new Set((this._mappingDraft?.spaces || []).map(space => space.key));
+      const imported = (data.spaces || []).map(space => ({
+        key: space.key,
+        label: space.label,
+        kind: space.kind,
+        group: space.group || "",
+        sensors: Object.entries(space.sensors || {}).map(([metric, ref]) => ({
+          metric, measurement: ref.measurement || "", field: ref.field || "value", tags: ref.tags || {}
+        }))
+      }));
+      const added = imported.filter(space => !existingKeys.has(space.key));
+      this._mappingDraft.spaces.push(...added);
+      this.renderMappingEditor();
+      if (status) status.textContent = `${added.length} espace(s) importé(s) sur ${imported.length}.`;
+    } catch (error) {
+      if (status) status.textContent = `Import impossible : ${error.message || error}`;
     }
   }
 
@@ -3280,14 +3591,18 @@ class DonaPsychroPanel extends HTMLElement {
     return {
       FileLiveSource: "Fichier de valeurs (JSON)",
       InfluxLiveSource: "InfluxDB (dernière valeur)",
-      MqttLiveSource: "MQTT (push temps réel)"
+      MqttLiveSource: "MQTT (push temps réel)",
+      HistoryBackedLiveSource: "Basé sur l'historique récent",
+      DonaRemoteLiveSource: "Système Dona distant (API)"
     }[name] || name || "—";
   }
 
   providerLabel(name) {
     return {
       MemoryHistoryProvider: "Mémoire (tampon circulaire)",
-      InfluxHistoryProvider: "InfluxDB (plages)"
+      InfluxHistoryProvider: "InfluxDB (plages)",
+      FileHistoryProvider: "Fichier d'historique (JSON)",
+      DonaRemoteHistoryProvider: "Système Dona distant (API)"
     }[name] || name || "—";
   }
 
@@ -3837,7 +4152,7 @@ class DonaPsychroPanel extends HTMLElement {
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606150018";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606150019";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }

@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.parse
+import urllib.request
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -122,6 +124,74 @@ class FileHistoryProvider:
             recent = [sample for sample in samples if sample.ts >= cutoff]
             if recent:
                 result[key] = recent
+        return result
+
+
+def _http_get_json(url: str, timeout: float) -> dict:
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 (trusted local URL)
+        return json.loads(response.read().decode("utf-8"))
+
+
+class DonaRemoteLiveSource:
+    """LiveSource that consumes another Dona node's already-normalized values.
+
+    Federation without remapping: the remote node served `<space>.<metric>` keys
+    via GET /api/values (it did its own mapping once), so they are taken as-is.
+    """
+
+    def __init__(self, base_url: str, timeout: float = 8.0) -> None:
+        self.base_url = str(base_url or "").rstrip("/")
+        self.timeout = timeout
+
+    def read(self) -> dict[str, float]:
+        if not self.base_url:
+            raise ValueError("URL du système Dona distant manquante.")
+        data = _http_get_json(f"{self.base_url}/api/values", self.timeout)
+        out: dict[str, float] = {}
+        for key, value in (data or {}).items():
+            try:
+                out[str(key)] = float(value)
+            except (TypeError, ValueError):
+                continue
+        return out
+
+
+class DonaRemoteHistoryProvider:
+    """HistoryProvider that proxies another Dona node's GET /api/history — its
+    normalized series are returned unchanged (no remapping)."""
+
+    def __init__(self, base_url: str, timeout: float = 12.0) -> None:
+        self.base_url = str(base_url or "").rstrip("/")
+        self.timeout = timeout
+
+    def record(self, values: dict[str, float], ts: datetime) -> None:  # pull-based
+        return None
+
+    def history(self, series: list[str] | None, window: str) -> dict[str, list[SeriesSample]]:
+        if not self.base_url:
+            raise ValueError("URL du système Dona distant manquante.")
+        params = {"window": window}
+        if series:
+            params["series"] = ",".join(series)
+        url = f"{self.base_url}/api/history?{urllib.parse.urlencode(params)}"
+        data = _http_get_json(url, self.timeout)
+        if data.get("error"):
+            raise RuntimeError(data["error"])
+        result: dict[str, list[SeriesSample]] = {}
+        for key, points in (data.get("series") or {}).items():
+            samples = []
+            for point in points:
+                ts = _parse_iso(point.get("ts"))
+                value = point.get("value")
+                if ts is None or value is None:
+                    continue
+                try:
+                    samples.append(SeriesSample(ts=ts, value=float(value)))
+                except (TypeError, ValueError):
+                    continue
+            if samples:
+                result[key] = samples
         return result
 
 
