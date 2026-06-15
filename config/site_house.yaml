@@ -19,6 +19,17 @@ influx:
   default_window: 2h
   verify_ssl: true
 
+# Optionnel: broker MQTT pour les valeurs live en mode portable (--live mqtt).
+# Topics normalises sous base_topic: <base>/<espace>/<metrique> (numerique)
+# ou <base>/<espace>/state (JSON). Le mot de passe vit dans une variable d'env.
+# mqtt:
+#   host: 127.0.0.1
+#   port: 1883
+#   base_topic: dona
+#   username: dona
+#   password_env: DONA_MQTT_PASSWORD
+#   tls: false
+
 # Pour un logement, les groupes sont des etages ou zones de circulation.
 groups:
   exterior: Extérieur

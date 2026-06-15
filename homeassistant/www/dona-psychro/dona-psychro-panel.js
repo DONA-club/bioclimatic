@@ -432,6 +432,112 @@ const css = `
     padding: 12px 14px; border-radius: 16px; border: 1px solid rgba(125,211,252,.24);
     background: rgba(125,211,252,.08); color: rgba(226,232,240,.88); font-size: 12px; line-height: 1.45;
   }
+  .config-tabs {
+    display: flex; gap: 6px; padding: 12px 20px 0; border-bottom: 1px solid rgba(226,232,240,.12);
+  }
+  .config-tab {
+    appearance: none; border: 0; cursor: pointer; padding: 9px 14px; font: inherit; font-size: 12.5px;
+    color: var(--muted); background: transparent; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0;
+  }
+  .config-tab:hover { color: var(--text); background: rgba(255,255,255,.04); }
+  .config-tab.active { color: #bae6fd; border-bottom-color: #38bdf8; }
+  .config-pane { display: none; gap: 12px; }
+  .config-pane.active { display: grid; }
+  .conn-status {
+    display: inline-flex; align-items: center; gap: 8px; align-self: start;
+    padding: 7px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    border: 1px solid rgba(226,232,240,.16); background: rgba(255,255,255,.05); color: var(--muted);
+  }
+  .conn-status .dot { width: 9px; height: 9px; border-radius: 999px; background: currentColor; box-shadow: 0 0 10px currentColor; }
+  .conn-status.ok { color: #34d399; border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.1); }
+  .conn-status.err { color: #fb7185; border-color: rgba(251,113,133,.4); background: rgba(251,113,133,.1); }
+  .conn-status.warn { color: #fbbf24; border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.1); }
+  .conn-rows { display: grid; gap: 7px; }
+  .conn-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(226,232,240,.11); background: rgba(255,255,255,.04);
+  }
+  .conn-row span { color: var(--muted); font-size: 12px; }
+  .conn-row strong { font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; }
+  .conn-row.conn-error { border-color: rgba(251,113,133,.34); background: rgba(251,113,133,.08); }
+  .conn-row.conn-error strong { color: #fda4af; font-weight: 500; }
+  .conn-row[hidden] { display: none !important; }
+  .conn-field { display: grid; gap: 6px; }
+  .conn-field label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .conn-field select, .conn-field input {
+    border: 0; outline: 0; border-radius: 10px; background: rgba(8,16,22,.46); color: var(--text);
+    padding: 9px 10px; font: inherit; font-size: 12px; width: 100%;
+  }
+  .conn-config { display: grid; gap: 10px; }
+  .conn-group { display: none; gap: 9px; padding: 11px; border-radius: 14px; border: 1px solid rgba(226,232,240,.11); background: rgba(255,255,255,.035); }
+  .conn-group.show { display: grid; }
+  .conn-hint { color: var(--muted); font-size: 10px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .conn-ha-note, .conn-note {
+    padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(125,211,252,.24);
+    background: rgba(125,211,252,.08); color: rgba(226,232,240,.86); font-size: 12px; line-height: 1.5;
+  }
+  .conn-note[hidden] { display: none; }
+  .conn-note strong { color: #bae6fd; font-weight: 500; }
+  .conn-file { display: flex; gap: 8px; }
+  .conn-file input { flex: 1; }
+  .conn-file .toggle { white-space: nowrap; }
+  .conn-browser {
+    margin-top: 12px; border-radius: 14px; border: 1px solid rgba(226,232,240,.16);
+    background: rgba(8,16,22,.7); overflow: hidden;
+  }
+  .conn-browser[hidden] { display: none; }
+  .conn-browser-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid rgba(226,232,240,.12); }
+  .conn-browser-path { flex: 1; font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  .conn-browser-head .config-close { width: 26px; height: 26px; }
+  .conn-browser-list { max-height: 220px; overflow: auto; padding: 6px; display: grid; gap: 3px; }
+  .conn-browser-item {
+    display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 9px; cursor: pointer;
+    font-size: 12px; color: var(--text); background: transparent; border: 0; text-align: left; width: 100%; font-family: inherit;
+  }
+  .conn-browser-item:hover { background: rgba(255,255,255,.06); }
+  .conn-browser-item .ic { width: 16px; color: var(--muted); }
+  .conn-browser-item.is-file .ic { color: #bae6fd; }
+  .conn-map-cats { display: grid; gap: 12px; }
+  .conn-map-cat-title { color: rgba(203,213,225,.78); font-size: 11px; font-weight: 760; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+  .conn-map-group { margin-bottom: 8px; }
+  .conn-map-group-label { color: var(--muted); font-size: 11px; margin-bottom: 5px; }
+  .map-ref-body { display: grid; gap: 8px; padding: 10px; border-radius: 12px; border: 1px solid rgba(226,232,240,.12); background: rgba(8,16,22,.4); }
+  .map-ref-body[hidden] { display: none; }
+  .map-ref-row { display: grid; gap: 5px; }
+  .map-ref-row .conn-map-group-label { margin: 0; }
+  .map-spaces { display: grid; gap: 10px; }
+  .map-space { border-radius: 14px; border: 1px solid rgba(226,232,240,.14); background: rgba(255,255,255,.04); padding: 11px; display: grid; gap: 9px; }
+  .map-space-head { display: grid; grid-template-columns: 1fr auto auto auto; gap: 7px; align-items: center; }
+  .map-space-head input, .map-space-head select {
+    border: 0; outline: 0; border-radius: 9px; background: rgba(8,16,22,.5); color: var(--text); padding: 7px 9px; font: inherit; font-size: 12px;
+  }
+  .map-space-head .ms-group { width: 120px; }
+  .ms-remove, .msr-remove {
+    width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(251,113,133,.3);
+    background: rgba(251,113,133,.1); color: #fda4af; cursor: pointer; font-size: 14px; line-height: 1;
+  }
+  .map-sensors { display: grid; gap: 6px; padding-left: 4px; }
+  .map-sensor { display: grid; grid-template-columns: 0.9fr 1fr 0.8fr 1fr auto; gap: 6px; align-items: center; }
+  .map-sensor input {
+    border: 0; outline: 0; border-radius: 8px; background: rgba(8,16,22,.5); color: var(--text); padding: 6px 8px; font: inherit; font-size: 11.5px; width: 100%;
+  }
+  .map-sensor input::placeholder { color: rgba(159,178,186,.5); }
+  .ms-add-metric {
+    justify-self: start; padding: 5px 10px; border-radius: 8px; border: 1px dashed rgba(226,232,240,.24);
+    background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 11px;
+  }
+  .ms-add-metric:hover { color: var(--text); border-color: rgba(226,232,240,.4); }
+  .conn-result {
+    padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(226,232,240,.12);
+    background: rgba(8,16,22,.4); color: rgba(226,232,240,.86); font-size: 12px; line-height: 1.5;
+  }
+  .conn-mapping-head { color: var(--muted); font-size: 11.5px; }
+  .conn-mapping-head code { color: #bae6fd; font-size: 11px; }
+  .conn-mapping { display: flex; flex-wrap: wrap; gap: 6px; }
+  .conn-chip {
+    padding: 4px 9px; border-radius: 999px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    border: 1px solid rgba(125,211,252,.24); background: rgba(125,211,252,.08); color: #bae6fd;
+  }
   .chart-wrap {
     position: relative; min-height: 0; width: 100%; height: 100%;
     overflow: hidden; contain: layout paint; isolation: isolate; cursor: crosshair;
@@ -937,53 +1043,126 @@ const template = `
       <div class="config-sheet">
         <div class="config-head">
           <div>
-            <h1>Sources de données</h1>
-            <p>Configurer le temps réel, l'historique et le backend de calcul sans exposer de secret dans le navigateur.</p>
+            <h1>Connectivité</h1>
+            <p>Live, historique et mapping — les secrets (tokens InfluxDB, MQTT, API) restent côté serveur.</p>
           </div>
           <button class="config-close" id="config-close" title="Fermer">×</button>
         </div>
+        <div class="config-tabs" role="tablist">
+          <button class="config-tab active" type="button" data-tab="live" role="tab">Live</button>
+          <button class="config-tab" type="button" data-tab="history" role="tab">Historique</button>
+          <button class="config-tab" type="button" data-tab="mapping" role="tab">Mapping</button>
+        </div>
         <div class="config-body">
-          <div class="config-note">
-            En mode intégré, Dona utilise la box locale. En mode portable, MQTT transporte les mesures live et une API serveur fournit l'historique. Les tokens InfluxDB, MQTT ou API restent côté serveur.
-          </div>
-          <div class="config-grid">
-            <div class="config-field">
-              <label>Mode</label>
-              <select id="influx-mode">
-                <option value="local_panel">Intégration locale autonome</option>
-                <option value="mqtt_api">MQTT live + API historique</option>
-                <option value="snapshot">Snapshot JSON serveur</option>
-                <option value="python_core">Noyau Python Dona</option>
-              </select>
+          <section class="config-pane active" data-pane="live">
+            <div class="conn-status" id="conn-live-status"><i class="dot"></i><span>État inconnu</span></div>
+            <div class="conn-ha-note" id="conn-ha-note" hidden>En mode Home Assistant, le transport est la box (states + Recorder) — la source se configure dans Home Assistant, pas ici.</div>
+            <div class="conn-config" id="conn-config">
+              <div class="conn-field">
+                <label>Source live</label>
+                <select id="conn-live-select">
+                  <option value="file">Fichier JSON</option>
+                  <option value="mqtt">MQTT (push temps réel)</option>
+                  <option value="history">Basé sur l'historique récent</option>
+                </select>
+              </div>
+              <div class="conn-group" data-group="live-file">
+                <div class="conn-field"><label>Fichier de valeurs (JSON)</label><div class="conn-file"><input id="cf-values" placeholder="examples/latest_values.json"><button class="toggle" type="button" data-browse="cf-values">Parcourir</button></div></div>
+              </div>
+              <div class="conn-group" data-group="mqtt">
+                <div class="conn-field"><label>Hôte broker</label><input id="cf-mqtt-host" placeholder="127.0.0.1"></div>
+                <div class="conn-field"><label>Port</label><input id="cf-mqtt-port" type="number" placeholder="1883"></div>
+                <div class="conn-field"><label>Base topic</label><input id="cf-mqtt-topic" placeholder="dona"></div>
+                <div class="conn-field"><label>Utilisateur</label><input id="cf-mqtt-user" autocomplete="off" placeholder="(optionnel)"></div>
+                <div class="conn-field"><label>Mot de passe <span class="conn-hint">(jamais réaffiché)</span></label><input id="cf-mqtt-pass" type="password" autocomplete="off" placeholder="(optionnel)"></div>
+              </div>
+              <div class="conn-note" data-group="live-history" hidden>Le live reprend le backend choisi dans l'onglet <strong>Historique</strong> (sa valeur la plus récente). Idéal avec InfluxDB ; ajoutez MQTT pour un live plus frais tout en gardant InfluxDB en historique.</div>
+              <div class="config-actions">
+                <button class="toggle" type="button" id="conn-test-live">Tester</button>
+                <button class="toggle active" type="button" id="conn-apply">Appliquer la connexion</button>
+              </div>
             </div>
-            <div class="config-field">
-              <label>Broker MQTT</label>
-              <input id="influx-url" placeholder="wss://broker.example.com/mqtt">
+            <div class="conn-rows">
+              <div class="conn-row"><span>Transport actif</span><strong id="conn-live-source">—</strong></div>
+              <div class="conn-row"><span>Dernier rafraîchissement</span><strong id="conn-live-refresh">—</strong></div>
+              <div class="conn-row"><span>Détail</span><strong id="conn-live-detail">—</strong></div>
+              <div class="conn-row conn-error" id="conn-live-error-row" hidden><span>Erreur</span><strong id="conn-live-error">—</strong></div>
             </div>
-            <div class="config-field">
-              <label>Topic live</label>
-              <input id="mqtt-topic" placeholder="dona/site/+/state">
+          </section>
+          <section class="config-pane" data-pane="history">
+            <div class="conn-config" id="conn-hist-config">
+              <div class="conn-field">
+                <label>Source d'historique</label>
+                <select id="conn-hist-select">
+                  <option value="memory">Mémoire (tampon circulaire)</option>
+                  <option value="influx">InfluxDB</option>
+                  <option value="file">Fichier d'historique (JSON)</option>
+                </select>
+              </div>
+              <div class="conn-group" data-group="hist-influx">
+                <div class="conn-field"><label>URL InfluxDB</label><input id="cf-influx-url" placeholder="http://localhost:8086"></div>
+                <div class="conn-field"><label>Organisation</label><input id="cf-influx-org" placeholder="dona"></div>
+                <div class="conn-field"><label>Bucket</label><input id="cf-influx-bucket" placeholder="homeassistant"></div>
+                <div class="conn-field"><label>Token <span class="conn-hint">(envoyé au serveur, jamais réaffiché ; vide = variable d'env)</span></label><input id="cf-influx-token" type="password" autocomplete="off" placeholder="•••••"></div>
+              </div>
+              <div class="conn-group" data-group="hist-file">
+                <div class="conn-field"><label>Fichier d'historique (JSON)</label><div class="conn-file"><input id="cf-history-path" placeholder="/data/dona_history.json"><button class="toggle" type="button" data-browse="cf-history-path">Parcourir</button></div></div>
+              </div>
+              <div class="conn-note" data-group="hist-memory">La mémoire accumule l'historique observé depuis le démarrage du serveur — sans dépendance, mais perdu au redémarrage.</div>
+              <div class="conn-field">
+                <label>Fenêtre de test</label>
+                <select id="conn-hist-window">
+                  <option value="1h">1 h</option>
+                  <option value="12h" selected>12 h</option>
+                  <option value="24h">24 h</option>
+                  <option value="7d">7 j</option>
+                </select>
+              </div>
+              <div class="config-actions">
+                <button class="toggle" type="button" id="conn-test-hist">Tester l'historique</button>
+                <button class="toggle active" type="button" id="conn-apply-hist">Appliquer la connexion</button>
+              </div>
             </div>
-            <div class="config-field">
-              <label>API historique</label>
-              <input id="history-api-url" placeholder="https://api.example.com/history">
+            <div class="conn-rows">
+              <div class="conn-row"><span>Fournisseur actif</span><strong id="conn-hist-provider">—</strong></div>
             </div>
-            <div class="config-field">
-              <label>Fenêtre API</label>
-              <input id="history-api-window" placeholder="7d">
+            <div class="conn-result" id="conn-hist-result">Lancez un test pour mesurer la profondeur disponible.</div>
+          </section>
+          <section class="config-pane" data-pane="mapping">
+            <div class="conn-ha-note" id="map-ha-note" hidden>En mode Home Assistant, le mapping vient des entités HA (constante CONFIG du panel) — l'éditeur ci-dessous est actif en mode portable.</div>
+            <div class="map-ref">
+              <div class="config-actions" style="justify-content:flex-start">
+                <button class="toggle" type="button" id="map-discover">Découvrir le schéma InfluxDB</button>
+                <span class="conn-hint" id="map-discover-status"></span>
+              </div>
+              <div class="map-ref-body" id="map-ref-body" hidden></div>
             </div>
-            <div class="config-field">
-              <label>Secret</label>
-              <input value="Côté serveur uniquement" disabled>
+            <div class="conn-mapping-head">Espaces &amp; métriques — liez les séries source à <code>&lt;espace&gt;.&lt;métrique&gt;</code> et catégorisez</div>
+            <div class="map-spaces" id="map-spaces"></div>
+            <div class="config-actions" style="justify-content:space-between">
+              <button class="toggle" type="button" id="map-add-space">+ Ajouter un espace</button>
+              <button class="toggle active" type="button" id="map-apply">Appliquer le mapping</button>
+            </div>
+            <div class="conn-rows">
+              <div class="conn-row"><span>Pression</span><strong id="conn-pressure">—</strong></div>
+              <div class="conn-row"><span>Secret</span><strong>Côté serveur uniquement</strong></div>
             </div>
             <div class="config-field full">
-              <label>Contrat proposé</label>
+              <label>Export YAML (à coller dans config/site_house.yaml)</label>
               <textarea id="influx-snippet" readonly></textarea>
             </div>
-          </div>
-          <div class="config-actions">
-            <button class="toggle" id="influx-generate">Générer proposition</button>
-            <button class="toggle active" id="influx-copy">Copier</button>
+            <div class="config-actions">
+              <button class="toggle" type="button" id="influx-generate">Générer</button>
+              <button class="toggle active" type="button" id="influx-copy">Copier</button>
+            </div>
+          </section>
+          <div class="conn-browser" id="conn-browser" hidden>
+            <div class="conn-browser-head">
+              <button class="toggle" type="button" id="conn-browser-up">↑ Dossier parent</button>
+              <span class="conn-browser-path" id="conn-browser-path">—</span>
+              <button class="config-close" type="button" id="conn-browser-close">×</button>
+            </div>
+            <div class="conn-browser-list" id="conn-browser-list"></div>
           </div>
         </div>
       </div>
@@ -1171,6 +1350,81 @@ class DonaPsychroPanel extends HTMLElement {
     return this._hass;
   }
 
+  // Portable bridge: feed the panel a CockpitView produced by the Python engine
+  // (build_cockpit_view) instead of Home Assistant entities. Setting this puts
+  // the panel in "portable" mode — it renders from the view's points/scores and
+  // skips Home-Assistant-only paths (entity registry, history WebSocket, fan
+  // command services). See src/dona_bioclimatic/server.py.
+  set cockpit(view) {
+    if (!view || !Array.isArray(view.points)) return;
+    const firstView = !this._portable;
+    this._portable = true;
+    this.ingestCockpit(view);
+    if (this._plotlyReady) this.plot();
+    // Pull trails once on the first view and whenever the trail window is on;
+    // throttled so repeated live updates don't spam /api/history.
+    if (this.state.trails && (firstView || !this._cockpitHistoryAt || Date.now() - this._cockpitHistoryAt > 20000)) {
+      this._cockpitHistoryAt = Date.now();
+      this.loadCockpitHistory();
+    }
+  }
+
+  get cockpit() {
+    return this._cockpit;
+  }
+
+  // Palette reused for portable points (Home Assistant mode carries its own
+  // per-room colors in CONFIG; the CockpitView does not).
+  portableColor(index) {
+    const palette = ["#60a5fa", "#34d399", "#f59e0b", "#a78bfa", "#22d3ee", "#fb7185", "#f472b6", "#fbbf24", "#4ade80"];
+    return palette[index % palette.length];
+  }
+
+  ingestCockpit(view) {
+    this._cockpit = view;
+    if (Number.isFinite(view.pressure_hpa)) this.state.pressure = view.pressure_hpa;
+    const labels = view.group_labels || {};
+    const existingColors = new Map(this.rooms.map(room => [room.id, room.color]));
+    // Carry trails across rebuilds: every live update rebuilds this.rooms, so
+    // without this the accumulated history would be wiped between (throttled)
+    // /api/history reloads and the trail would flicker to nothing.
+    const existingHistory = new Map(this.rooms.map(room => [room.id, room.history]));
+    let colorIndex = 0;
+    this.rooms = (view.points || []).map(point => {
+      const outdoor = point.kind === "exterior";
+      const w = Number.isFinite(point.humidity_ratio_g_kg)
+        ? point.humidity_ratio_g_kg
+        : mixing(point.temp_c, point.rh_pct, this.state.pressure);
+      const updated = point.updated_at ? new Date(point.updated_at) : null;
+      return {
+        id: point.key,
+        name: point.label,
+        floor: outdoor ? "Extérieur" : (labels[point.group] || point.group || "Intérieur"),
+        outdoor,
+        color: existingColors.get(point.key) || this.portableColor(colorIndex++),
+        temp: null,
+        rh: null,
+        t: point.temp_c,
+        rhValue: point.rh_pct,
+        w,
+        history: existingHistory.get(point.key) || [],
+        pyScore: Number.isFinite(point.score) ? point.score : null,
+        updatedLabel: updated && Number.isFinite(updated.getTime())
+          ? updated.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+          : "live"
+      };
+    });
+    this.state.outdoorSelected = new Set(this.rooms.filter(room => room.outdoor).map(room => room.id));
+    if (!this.rooms.some(room => room.id === this.state.selected)) {
+      const firstInterior = this.rooms.find(room => !room.outdoor);
+      if (firstInterior) this.state.selected = firstInterior.id;
+    }
+    this.comfortBasis = null;
+    this._globalScore = Number.isFinite(view.global_score) ? view.global_score : null;
+    this.shadowRoot.querySelectorAll(".live-label").forEach(label => { label.textContent = "Source portable"; });
+    this.$("label-pressure").textContent = `${this.state.pressure.toFixed(1)} hPa`;
+  }
+
   set panel(panel) {
     this._panel = panel;
     const hours = Number(panel?.config?.history_hours);
@@ -1293,6 +1547,24 @@ class DonaPsychroPanel extends HTMLElement {
     });
     this.$("influx-generate")?.addEventListener("click", () => this.generateInfluxSnippet());
     this.$("influx-copy")?.addEventListener("click", () => this.copyInfluxSnippet());
+    this.shadowRoot.querySelectorAll(".config-tab").forEach(tab => {
+      tab.addEventListener("click", () => this.switchConfigTab(tab.dataset.tab));
+    });
+    this.$("conn-test-live")?.addEventListener("click", () => this.refreshConnectivity(true));
+    this.$("conn-test-hist")?.addEventListener("click", () => this.testHistory());
+    this.$("conn-live-select")?.addEventListener("change", () => this.updateConnGroups());
+    this.$("conn-hist-select")?.addEventListener("change", () => this.updateConnGroups());
+    this.$("conn-apply")?.addEventListener("click", () => this.applyConnectivity());
+    this.$("conn-apply-hist")?.addEventListener("click", () => this.applyConnectivity());
+    this.shadowRoot.querySelectorAll("[data-browse]").forEach(btn => {
+      btn.addEventListener("click", () => this.openBrowser(btn.dataset.browse));
+    });
+    this.$("conn-browser-up")?.addEventListener("click", () => this.browseTo(this._browseParent));
+    this.$("conn-browser-close")?.addEventListener("click", () => { this.$("conn-browser").hidden = true; });
+    this.$("map-discover")?.addEventListener("click", () => this.discoverInflux());
+    this.$("map-add-space")?.addEventListener("click", () => this.addMapSpace());
+    this.$("map-apply")?.addEventListener("click", () => this.applyMapping());
+    this.$("map-spaces")?.addEventListener("click", event => this.onMapSpacesClick(event));
     const chartWrap = this.shadowRoot.querySelector(".chart-wrap");
     chartWrap?.addEventListener("mousemove", event => this.updateChartTooltip(event), true);
     chartWrap?.addEventListener("pointermove", event => this.updateChartTooltip(event), true);
@@ -1483,6 +1755,15 @@ class DonaPsychroPanel extends HTMLElement {
     if (!comfortPoly) return distanceScore;
     const inside = polygonContains(comfortPoly, room);
     return inside ? distanceScore : Math.min(64, distanceScore * .72);
+  }
+
+  // Score shown in the room list / side panel. In portable mode the panel is fed
+  // a CockpitView whose points already carry the Python operational score; that
+  // value is authoritative and preferred. In Home Assistant mode (no pyScore) it
+  // falls back to the JS geometric score. This is the single display path so the
+  // two engines never show two different numbers (README §5).
+  displayScore(room, model, comfortPoly = null) {
+    return Number.isFinite(room.pyScore) ? Math.round(room.pyScore) : Math.round(this.score(room, model, comfortPoly));
   }
 
   // Locates a room inside the 4 ISO comfort rings (see COMFORT_RING_FACTORS),
@@ -2407,7 +2688,7 @@ class DonaPsychroPanel extends HTMLElement {
     const comfortPoly = this.comfortPolygon(model);
     const entries = this.rooms
       .filter(room => !room.outdoor && Number.isFinite(room.t) && Number.isFinite(room.rhValue))
-      .map(room => ({ room, score: Math.round(this.score(room, model, comfortPoly)) }))
+      .map(room => ({ room, score: this.displayScore(room, model, comfortPoly) }))
       .sort((a, b) => floorSortKey(a.room.floor) - floorSortKey(b.room.floor) || String(a.room.floor || "").localeCompare(String(b.room.floor || "")) || b.score - a.score);
     const groups = new Map();
     entries.forEach(entry => {
@@ -2477,7 +2758,7 @@ class DonaPsychroPanel extends HTMLElement {
     const room = this.selectedRoom();
     const [title, detail] = this.actionFor(room, patio, model);
     const comfortPoly = this.comfortPolygon(model);
-    const selectedScore = Math.round(this.score(room, model, comfortPoly));
+    const selectedScore = this.displayScore(room, model, comfortPoly);
     this.$("selected-title").textContent = room.name;
     this.$("selected-subtitle").textContent = room.outdoor
       ? "référence air extérieur"
@@ -2491,7 +2772,12 @@ class DonaPsychroPanel extends HTMLElement {
     this.$("action-title").textContent = title;
     this.$("action-detail").textContent = detail;
     const occupied = this.rooms.filter(r => !r.outdoor && Number.isFinite(r.w));
-    const avg = occupied.reduce((acc, r) => acc + this.score(r, model, comfortPoly), 0) / Math.max(1, occupied.length);
+    // Prefer the Python engine's global score in portable mode; otherwise average
+    // the per-room display scores (which themselves prefer the Python score when
+    // present) so the header never contradicts the room badges.
+    const avg = Number.isFinite(this._globalScore)
+      ? this._globalScore
+      : occupied.reduce((acc, r) => acc + this.displayScore(r, model, comfortPoly), 0) / Math.max(1, occupied.length);
     this.$("global-score").textContent = `Score ${Math.round(avg)}`;
     this.updateComfortTarget(model);
     this.renderFanModel();
@@ -2773,7 +3059,10 @@ class DonaPsychroPanel extends HTMLElement {
   }
 
   showConfigModal() {
-    this.generateInfluxSnippet();
+    this._connEditing = false;
+    this._mappingLoaded = false;
+    this.switchConfigTab("live");
+    this.refreshConnectivity();
     this.$("config-modal")?.classList.add("visible");
     this.$("config-modal")?.setAttribute("aria-hidden", "false");
   }
@@ -2783,41 +3072,494 @@ class DonaPsychroPanel extends HTMLElement {
     this.$("config-modal")?.setAttribute("aria-hidden", "true");
   }
 
-  generateInfluxSnippet() {
-    const mode = this.$("influx-mode")?.value || "local_panel";
-    const mqttUrl = this.$("influx-url")?.value || "wss://broker.example.com/mqtt";
-    const mqttTopic = this.$("mqtt-topic")?.value || "dona/site/+/state";
-    const historyApi = this.$("history-api-url")?.value || "https://api.example.com/history";
-    const historyWindow = this.$("history-api-window")?.value || "7d";
-    const sensors = this.rooms
-      .filter(room => Number.isFinite(room.t) || this._hass?.states?.[room.temp])
-      .map(room => `    ${room.id}:\n      label: ${room.name}\n      temperature: ${room.temp}\n      humidity: ${room.rh}`)
-      .join("\n");
-    const snippet = `# Dona data-source proposal - ${mode}
-# Browser contract: no long-lived secret in frontend code.
-# Live path: MQTT for current values. History path: authenticated backend API.
-sources:
-  live:
-    protocol: mqtt
-    url: ${mqttUrl}
-    topic: ${mqttTopic}
-    payload:
-      required: [space, temperature, humidity, ts]
-      optional: [pressure, co2, voc, noise, illuminance, actuator_command, actuator_actual]
-  history:
-    protocol: https
-    url: ${historyApi}
-    default_window: ${historyWindow}
-    query: "/history?space={space}&metrics=temperature,humidity&start={start}&end={end}&bucket=1h"
-  backend:
-    kind: python
-    secrets: server_side_only
-spaces:
-${sensors || "    living:\n      label: Living\n      temperature: sensor.climat_living_temperature\n      humidity: sensor.climat_living_humidite_relative"}
+  switchConfigTab(name) {
+    this.shadowRoot.querySelectorAll(".config-tab").forEach(tab => {
+      tab.classList.toggle("active", tab.dataset.tab === name);
+    });
+    this.shadowRoot.querySelectorAll(".config-pane").forEach(pane => {
+      pane.classList.toggle("active", pane.dataset.pane === name);
+    });
+    // The file browser is shared across panes — close it when leaving its tab.
+    if (this.$("conn-browser")) this.$("conn-browser").hidden = true;
+    if (name === "mapping" && !this._mappingLoaded) this.loadMappingEditor();
+  }
 
-# Optional archive behind the API:
-#   InfluxDB token, MQTT password and box API tokens stay in the backend.
-#   The API should return the same normalized fields whatever the source is.`;
+  setConnStatus(state, label) {
+    const node = this.$("conn-live-status");
+    if (!node) return;
+    node.classList.remove("ok", "err", "warn");
+    if (state) node.classList.add(state);
+    const text = node.querySelector("span");
+    if (text) text.textContent = label;
+  }
+
+  // Populate the connectivity tabs. In portable mode the truth comes from the
+  // hub's /api/connectivity + /api/health; in Home Assistant mode the transport
+  // is HA itself (states + recorder), shown without any server call.
+  async refreshConnectivity(isTest = false) {
+    const pressure = `${this.state.pressure.toFixed(1)} hPa`;
+    this.$("conn-pressure").textContent = pressure;
+    if (!this._portable) {
+      const live = !!this._hass;
+      this.setConnStatus(live ? "ok" : "warn", live ? "Home Assistant connecté" : "En attente de Home Assistant");
+      this.$("conn-config").hidden = true;
+      this.$("conn-hist-config").hidden = true;
+      this.$("conn-ha-note").hidden = false;
+      this.$("conn-live-source").textContent = "Home Assistant (states)";
+      this.$("conn-live-refresh").textContent = "flux natif HA";
+      this.$("conn-live-detail").textContent = `${this.rooms.filter(r => Number.isFinite(r.t)).length} entités actives`;
+      this.$("conn-live-error-row").hidden = true;
+      this.$("conn-hist-provider").textContent = "Recorder Home Assistant (WebSocket)";
+      this.$("map-ha-note").hidden = false;
+      this.$("map-spaces").innerHTML = "<div class=\"conn-map-group\">Mapping géré par Home Assistant (constante CONFIG du panel).</div>";
+      this.generateInfluxSnippet();
+      if (isTest) this.setNotice(live ? "Home Assistant joignable." : "Home Assistant indisponible.");
+      return;
+    }
+    try {
+      const response = await fetch("/api/connectivity", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const info = await response.json();
+      this._connectivity = info;
+      const health = info.health || {};
+      this.setConnStatus(health.ok ? "ok" : "err", health.ok ? "Hub connecté" : "Hub en erreur");
+      this.$("conn-live-source").textContent = this.sourceLabel(info.live_source);
+      this.$("conn-live-refresh").textContent = health.last_refresh
+        ? new Date(health.last_refresh).toLocaleTimeString("fr-FR")
+        : "—";
+      this.$("conn-live-detail").textContent =
+        info.live_source === "MqttLiveSource" && info.mqtt
+          ? `${info.mqtt.host}:${info.mqtt.port} · ${info.mqtt.base_topic}/#`
+          : info.live === "history" && info.influx
+            ? `historique InfluxDB · ${info.influx.bucket}`
+            : `${(info.series || []).length} séries normalisées`;
+      const errorRow = this.$("conn-live-error-row");
+      errorRow.hidden = !health.last_error;
+      if (health.last_error) this.$("conn-live-error").textContent = health.last_error;
+      this.$("conn-hist-provider").textContent = this.providerLabel(info.history_provider);
+      this.$("map-ha-note").hidden = true;
+      this.$("conn-pressure").textContent = `${Number(info.pressure_hpa ?? this.state.pressure).toFixed(1)} hPa`;
+      this.$("conn-ha-note").hidden = true;
+      this.$("conn-config").hidden = false;
+      this.$("conn-hist-config").hidden = false;
+      if (!this._connEditing) this.prefillConnForm(info);
+      this.generateInfluxSnippet();
+      if (isTest) this.setNotice(health.ok ? "Hub joignable." : `Hub en erreur : ${health.last_error || "?"}`);
+    } catch (error) {
+      this.setConnStatus("err", "Hub injoignable");
+      this.$("conn-live-detail").textContent = String(error.message || error);
+      if (isTest) this.setNotice(`Hub injoignable : ${error.message || error}`);
+    }
+  }
+
+  // Prefill the form from the server's resolved connectivity. Live and history
+  // are independent selectors. Secrets (token/password) are never returned, so
+  // those inputs stay blank — leaving them empty keeps the server's value.
+  prefillConnForm(info) {
+    const liveSelect = this.$("conn-live-select");
+    if (liveSelect) liveSelect.value = info.live || "file";
+    const histSelect = this.$("conn-hist-select");
+    if (histSelect) histSelect.value = info.history || "memory";
+    if (info.influx) {
+      this.$("cf-influx-url").value = info.influx.url || "";
+      this.$("cf-influx-bucket").value = info.influx.bucket || "";
+    }
+    if (info.mqtt) {
+      this.$("cf-mqtt-host").value = info.mqtt.host || "";
+      this.$("cf-mqtt-port").value = info.mqtt.port || "";
+      this.$("cf-mqtt-topic").value = info.mqtt.base_topic || "";
+    }
+    this.updateConnGroups();
+  }
+
+  updateConnGroups() {
+    const live = this.$("conn-live-select")?.value || "file";
+    const history = this.$("conn-hist-select")?.value || "memory";
+    const visible = {
+      "live-file": live === "file",
+      "mqtt": live === "mqtt",
+      "live-history": live === "history",
+      "hist-influx": history === "influx",
+      "hist-file": history === "file",
+      "hist-memory": history === "memory"
+    };
+    this.shadowRoot.querySelectorAll(".conn-group, .conn-note[data-group]").forEach(node => {
+      const show = !!visible[node.dataset.group];
+      if (node.classList.contains("conn-group")) node.classList.toggle("show", show);
+      else node.hidden = !show;
+    });
+    // Mark the form as being edited so periodic refreshes don't clobber input.
+    this._connEditing = true;
+  }
+
+  // POST the chosen live source + history backend; the hub hot-swaps them.
+  async applyConnectivity() {
+    if (!this._portable) return;
+    const live = this.$("conn-live-select")?.value || "file";
+    const history = this.$("conn-hist-select")?.value || "memory";
+    const spec = { live, history, pressure_hpa: this.state.pressure };
+    if (live === "file") spec.values_path = this.$("cf-values")?.value.trim() || "examples/latest_values.json";
+    if (live === "mqtt") {
+      spec.mqtt = {
+        host: this.$("cf-mqtt-host")?.value.trim() || undefined,
+        port: Number(this.$("cf-mqtt-port")?.value) || undefined,
+        base_topic: this.$("cf-mqtt-topic")?.value.trim() || undefined,
+        username: this.$("cf-mqtt-user")?.value.trim() || undefined,
+        password: this.$("cf-mqtt-pass")?.value || undefined
+      };
+    }
+    if (history === "influx") {
+      spec.influx = {
+        url: this.$("cf-influx-url")?.value.trim() || undefined,
+        org: this.$("cf-influx-org")?.value.trim() || undefined,
+        bucket: this.$("cf-influx-bucket")?.value.trim() || undefined,
+        token: this.$("cf-influx-token")?.value || undefined
+      };
+    }
+    if (history === "file") spec.history_path = this.$("cf-history-path")?.value.trim() || undefined;
+    this.setNotice("Application de la connexion…");
+    try {
+      const response = await fetch("/api/connectivity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(spec)
+      });
+      const info = await response.json();
+      if (!response.ok || info.error) throw new Error(info.error || `HTTP ${response.status}`);
+      this._connEditing = false;
+      if (this.$("cf-influx-token")) this.$("cf-influx-token").value = "";
+      if (this.$("cf-mqtt-pass")) this.$("cf-mqtt-pass").value = "";
+      this.setNotice(`Source appliquée : ${this.sourceLabel(info.live_source)} · ${this.providerLabel(info.history_provider)}.`);
+      this.refreshConnectivity();
+      this.loadCockpitHistory();
+    } catch (error) {
+      this.setNotice(`Échec de la connexion : ${error.message || error}`);
+    }
+  }
+
+  // Server-side file picker: the values/history file lives on the hub, so the
+  // panel browses the server's filesystem (.json files + folders) via /api/browse.
+  async openBrowser(targetId) {
+    this._browseTarget = targetId;
+    const current = this.$(targetId)?.value.trim();
+    this.$("conn-browser").hidden = false;
+    await this.browseTo(current || "");
+  }
+
+  async browseTo(path) {
+    const list = this.$("conn-browser-list");
+    if (list) list.textContent = "Chargement…";
+    try {
+      const response = await fetch(`/api/browse?path=${encodeURIComponent(path || "")}`, { cache: "no-store" });
+      const data = await response.json();
+      this._browseParent = data.parent;
+      this.$("conn-browser-path").textContent = data.path || "/";
+      this.$("conn-browser-up").disabled = !data.parent;
+      if (!list) return;
+      list.innerHTML = "";
+      if (data.error) { list.textContent = data.error; return; }
+      (data.entries || []).forEach(entry => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = `conn-browser-item ${entry.type === "file" ? "is-file" : ""}`;
+        item.innerHTML = `<span class="ic">${entry.type === "dir" ? "📁" : "📄"}</span><span>${entry.name}</span>`;
+        item.addEventListener("click", () => {
+          if (entry.type === "dir") return this.browseTo(entry.path);
+          if (this.$(this._browseTarget)) this.$(this._browseTarget).value = entry.path;
+          this.$("conn-browser").hidden = true;
+        });
+        list.appendChild(item);
+      });
+      if (!data.entries?.length) list.textContent = "Aucun dossier ni fichier .json ici.";
+    } catch (error) {
+      if (list) list.textContent = `Parcours impossible : ${error.message || error}`;
+    }
+  }
+
+  sourceLabel(name) {
+    return {
+      FileLiveSource: "Fichier de valeurs (JSON)",
+      InfluxLiveSource: "InfluxDB (dernière valeur)",
+      MqttLiveSource: "MQTT (push temps réel)"
+    }[name] || name || "—";
+  }
+
+  providerLabel(name) {
+    return {
+      MemoryHistoryProvider: "Mémoire (tampon circulaire)",
+      InfluxHistoryProvider: "InfluxDB (plages)"
+    }[name] || name || "—";
+  }
+
+  connChips(keys) {
+    return [...new Set(keys)].filter(Boolean).map(key => `<span class="conn-chip">${key}</span>`).join("");
+  }
+
+  escAttr(value) {
+    return String(value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  }
+
+  slug(text) {
+    return String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  }
+
+  tagsToStr(tags) {
+    return Object.entries(tags || {}).map(([k, v]) => `${k}=${v}`).join(", ");
+  }
+
+  strToTags(text) {
+    const tags = {};
+    String(text || "").split(",").forEach(pair => {
+      const [k, ...rest] = pair.split("=");
+      const key = k.trim();
+      if (key && rest.length) tags[key] = rest.join("=").trim();
+    });
+    return tags;
+  }
+
+  // Load the current mapping (the "besoin") from the hub into the editable draft.
+  async loadMappingEditor() {
+    if (!this._portable) return;
+    this._mappingLoaded = true;
+    try {
+      const response = await fetch("/api/mapping", { cache: "no-store" });
+      const data = await response.json();
+      this._mappingDraft = {
+        spaces: (data.spaces || []).map(space => ({
+          key: space.key,
+          label: space.label,
+          kind: space.kind,
+          group: space.group || "",
+          sensors: Object.entries(space.sensors || {}).map(([metric, ref]) => ({
+            metric, measurement: ref.measurement || "", field: ref.field || "value", tags: ref.tags || {}
+          }))
+        }))
+      };
+      this.renderMappingEditor();
+    } catch (error) {
+      this.$("map-spaces").innerHTML = `<div class="conn-map-group">Mapping indisponible : ${error.message || error}</div>`;
+    }
+  }
+
+  renderMappingEditor() {
+    const container = this.$("map-spaces");
+    if (!container) return;
+    const kindOpt = (sel, val, label) => `<option value="${val}" ${sel === val ? "selected" : ""}>${label}</option>`;
+    container.innerHTML = (this._mappingDraft?.spaces || []).map((space, i) => `
+      <div class="map-space" data-i="${i}" data-key="${this.escAttr(space.key || "")}">
+        <div class="map-space-head">
+          <input class="ms-label" value="${this.escAttr(space.label)}" placeholder="Nom de l'espace">
+          <select class="ms-kind">
+            ${kindOpt(space.kind, "interior", "Intérieur (logement)")}
+            ${kindOpt(space.kind, "exterior", "Extérieur (logement)")}
+            ${kindOpt(space.kind, "system", "Système")}
+          </select>
+          <input class="ms-group" value="${this.escAttr(space.group)}" placeholder="étage / module">
+          <button class="ms-remove" type="button" data-remove-space="${i}" title="Supprimer l'espace">×</button>
+        </div>
+        <div class="map-sensors">
+          ${(space.sensors || []).map((sr, j) => `
+            <div class="map-sensor" data-i="${i}" data-j="${j}">
+              <input class="msr-metric" value="${this.escAttr(sr.metric)}" placeholder="métrique">
+              <input class="msr-measurement" value="${this.escAttr(sr.measurement)}" placeholder="measurement">
+              <input class="msr-field" value="${this.escAttr(sr.field)}" placeholder="field">
+              <input class="msr-tags" value="${this.escAttr(this.tagsToStr(sr.tags))}" placeholder="room=living">
+              <button class="msr-remove" type="button" data-remove-metric="${i}:${j}" title="Supprimer la métrique">×</button>
+            </div>`).join("")}
+          <button class="ms-add-metric" type="button" data-add-metric="${i}">+ métrique</button>
+        </div>
+      </div>`).join("") || "<div class=\"conn-map-group\">Aucun espace. Ajoutez-en un.</div>";
+    this.generateInfluxSnippet();
+  }
+
+  // Read the current DOM back into the draft so add/remove preserve edits.
+  syncMappingDraft() {
+    const cards = [...this.shadowRoot.querySelectorAll("#map-spaces .map-space")];
+    this._mappingDraft = {
+      spaces: cards.map(card => ({
+        key: card.dataset.key || "",
+        label: card.querySelector(".ms-label").value,
+        kind: card.querySelector(".ms-kind").value,
+        group: card.querySelector(".ms-group").value,
+        sensors: [...card.querySelectorAll(".map-sensor")].map(row => ({
+          metric: row.querySelector(".msr-metric").value,
+          measurement: row.querySelector(".msr-measurement").value,
+          field: row.querySelector(".msr-field").value,
+          tags: this.strToTags(row.querySelector(".msr-tags").value)
+        }))
+      }))
+    };
+  }
+
+  onMapSpacesClick(event) {
+    const removeSpace = event.target.closest("[data-remove-space]");
+    const addMetric = event.target.closest("[data-add-metric]");
+    const removeMetric = event.target.closest("[data-remove-metric]");
+    if (!removeSpace && !addMetric && !removeMetric) return;
+    this.syncMappingDraft();
+    if (removeSpace) {
+      this._mappingDraft.spaces.splice(Number(removeSpace.dataset.removeSpace), 1);
+    } else if (addMetric) {
+      const space = this._mappingDraft.spaces[Number(addMetric.dataset.addMetric)];
+      space.sensors.push({ metric: "", measurement: "", field: "value", tags: {} });
+    } else if (removeMetric) {
+      const [i, j] = removeMetric.dataset.removeMetric.split(":").map(Number);
+      this._mappingDraft.spaces[i].sensors.splice(j, 1);
+    }
+    this.renderMappingEditor();
+  }
+
+  addMapSpace() {
+    this.syncMappingDraft();
+    (this._mappingDraft = this._mappingDraft || { spaces: [] }).spaces.push({
+      key: "", label: "Nouvel espace", kind: "interior", group: "",
+      sensors: [{ metric: "temperature", measurement: "", field: "value", tags: {} }, { metric: "humidity", measurement: "", field: "value", tags: {} }]
+    });
+    this.renderMappingEditor();
+  }
+
+  // Build the overlay spec (spaces + group labels) from the editor.
+  collectMappingOverlay() {
+    this.syncMappingDraft();
+    const spaces = {};
+    const groups = {};
+    this._mappingDraft.spaces.forEach((space, index) => {
+      const key = space.key || this.slug(space.label) || `espace_${index + 1}`;
+      const sensors = {};
+      space.sensors.forEach(sr => {
+        const metric = (sr.metric || "").trim();
+        if (!metric) return;
+        sensors[metric] = { measurement: (sr.measurement || "").trim(), field: (sr.field || "value").trim(), tags: sr.tags || {} };
+      });
+      spaces[key] = { label: (space.label || key).trim(), kind: space.kind, group: (space.group || "").trim(), sensors };
+      if (space.group) groups[space.group.trim()] = space.group.trim();
+    });
+    return { spaces, groups };
+  }
+
+  async discoverInflux() {
+    const status = this.$("map-discover-status");
+    if (status) status.textContent = "Découverte en cours…";
+    const influx = {
+      url: this.$("cf-influx-url")?.value.trim() || undefined,
+      org: this.$("cf-influx-org")?.value.trim() || undefined,
+      bucket: this.$("cf-influx-bucket")?.value.trim() || undefined,
+      token: this.$("cf-influx-token")?.value || undefined
+    };
+    try {
+      const response = await fetch("/api/influx-schema", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ influx })
+      });
+      const data = await response.json();
+      if (data.error) throw new Error(data.error);
+      const body = this.$("map-ref-body");
+      const section = (title, items) => items?.length
+        ? `<div class="map-ref-row"><div class="conn-map-group-label">${title} (${items.length})</div><div class="conn-mapping">${this.connChips(items)}</div></div>`
+        : "";
+      body.innerHTML = section("Mesures", data.measurements) + section("Champs", data.fields) + section("Tags", data.tag_keys)
+        || "<div class=\"conn-map-group\">Aucun schéma renvoyé.</div>";
+      body.hidden = false;
+      if (status) status.textContent = "Schéma récupéré — recopiez mesures/champs/tags dans les espaces.";
+    } catch (error) {
+      if (status) status.textContent = `Échec : ${error.message || error}`;
+    }
+  }
+
+  async applyMapping() {
+    if (!this._portable) return;
+    const overlay = this.collectMappingOverlay();
+    if (!Object.keys(overlay.spaces).length) { this.setNotice("Ajoutez au moins un espace."); return; }
+    this.setNotice("Application du mapping…");
+    try {
+      const response = await fetch("/api/mapping", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(overlay)
+      });
+      const data = await response.json();
+      if (!response.ok || data.error) throw new Error(data.error || `HTTP ${response.status}`);
+      this.setNotice(`Mapping appliqué : ${data.spaces?.length || 0} espace(s).`);
+      this._mappingLoaded = false;
+      this.loadMappingEditor();
+      this.loadCockpitHistory();
+    } catch (error) {
+      this.setNotice(`Échec du mapping : ${error.message || error}`);
+    }
+  }
+
+  async testHistory() {
+    const window = this.$("conn-hist-window")?.value || "12h";
+    const result = this.$("conn-hist-result");
+    if (!this._portable) {
+      if (result) result.textContent = "En mode Home Assistant, l'historique provient du Recorder (WebSocket natif) — testez via les traînées du graphique.";
+      return;
+    }
+    if (result) result.textContent = "Test en cours…";
+    try {
+      const response = await fetch(`/api/history?window=${encodeURIComponent(window)}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (data.error) throw new Error(data.error);
+      const series = data.series || {};
+      const keys = Object.keys(series);
+      const total = keys.reduce((sum, key) => sum + series[key].length, 0);
+      let oldest = null;
+      keys.forEach(key => series[key].forEach(point => {
+        const ts = new Date(point.ts).getTime();
+        if (Number.isFinite(ts) && (oldest === null || ts < oldest)) oldest = ts;
+      }));
+      const depth = oldest ? `depuis ${new Date(oldest).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "aucune donnée";
+      if (result) result.textContent = `${keys.length} série(s) · ${total} point(s) sur ${window} · ${depth}.`;
+    } catch (error) {
+      if (result) result.textContent = `Historique indisponible : ${error.message || error}`;
+    }
+  }
+
+  // Build a YAML contract describing the resolved connectivity: the same
+  // normalized <space>.<metric> series whatever the backend, with secrets kept
+  // server-side. In portable mode it reflects /api/connectivity; in HA mode it
+  // documents the HA transport.
+  // Export the current mapping as a YAML `spaces:`/`groups:` block, ready to
+  // paste into config/site_house.yaml (the "export to YAML" path).
+  generateInfluxSnippet() {
+    let overlay;
+    if (this._portable && this._mappingDraft) {
+      overlay = this.collectMappingOverlay();
+    } else {
+      // HA mode: derive from the panel's CONFIG rooms.
+      const spaces = {};
+      const groups = {};
+      this.rooms.filter(r => r.temp).forEach(r => {
+        spaces[r.id] = { label: r.name, kind: r.outdoor ? "exterior" : "interior", group: r.floor || "", sensors: { temperature: { measurement: r.temp, field: "value", tags: {} }, humidity: { measurement: r.rh, field: "value", tags: {} } } };
+        if (r.floor) groups[r.floor] = r.floor;
+      });
+      overlay = { spaces, groups };
+    }
+    const lines = ["# Mapping Dona — à coller dans config/site_house.yaml"];
+    if (Object.keys(overlay.groups).length) {
+      lines.push("groups:");
+      Object.entries(overlay.groups).forEach(([k, v]) => lines.push(`  ${k}: ${JSON.stringify(v)}`));
+    }
+    lines.push("spaces:");
+    Object.entries(overlay.spaces).forEach(([key, space]) => {
+      lines.push(`  ${key}:`);
+      lines.push(`    label: ${JSON.stringify(space.label)}`);
+      lines.push(`    kind: ${space.kind}`);
+      if (space.group) lines.push(`    group: ${JSON.stringify(space.group)}`);
+      const metrics = Object.entries(space.sensors || {});
+      if (metrics.length) {
+        lines.push("    sensors:");
+        metrics.forEach(([metric, ref]) => {
+          lines.push(`      ${metric}:`);
+          lines.push(`        measurement: ${JSON.stringify(ref.measurement || "")}`);
+          if (ref.field && ref.field !== "value") lines.push(`        field: ${JSON.stringify(ref.field)}`);
+          if (ref.tags && Object.keys(ref.tags).length) {
+            lines.push("        tags:");
+            Object.entries(ref.tags).forEach(([tk, tv]) => lines.push(`          ${tk}: ${JSON.stringify(tv)}`));
+          }
+        });
+      }
+    });
+    const snippet = lines.join("\n");
     const target = this.$("influx-snippet");
     if (target) target.value = snippet;
     return snippet;
@@ -2826,11 +3568,21 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   copyInfluxSnippet() {
     const text = this.$("influx-snippet")?.value || this.generateInfluxSnippet();
     navigator.clipboard?.writeText(text)
-      .then(() => this.setNotice("Proposition InfluxDB copiee."))
+      .then(() => this.setNotice("Export YAML copié."))
       .catch(() => this.setNotice("Copie impossible, sélection manuelle disponible."));
   }
 
   scheduleHistoryLoad(force) {
+    if (this._portable) {
+      if (this.state.historyHours <= 0) {
+        this.rooms.forEach(room => { room.history = []; });
+        this.outdoorComfortHistory = [];
+        if (this._plotlyReady) this.plot();
+        return;
+      }
+      this.loadCockpitHistory();
+      return;
+    }
     if (!this._hass?.callWS) return;
     if (this.state.historyHours <= 0) {
       window.clearTimeout(this._historyTimer);
@@ -3010,6 +3762,59 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
     return Number.isFinite(value) && Number.isFinite(time.getTime()) ? { value, time } : null;
   }
 
+  // Portable mode: pull the normalized history series from the hub's
+  // /api/history (keyed <space>.<metric>) and rebuild each room's trail in the
+  // same {t, rh, w, ts, hour} shape the chart already consumes. The outdoor
+  // (patio) trail also feeds the comfort-center trajectory.
+  async loadCockpitHistory() {
+    if (!this._portable) return;
+    const hours = this.state.historyHours || 12;
+    try {
+      const response = await fetch(`/api/history?window=${hours}h`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const series = data.series || {};
+      this.rooms.forEach(room => {
+        room.history = this.combineSeries(series[`${room.id}.temperature`] || [], series[`${room.id}.humidity`] || []);
+      });
+      const patio = this.patio();
+      this.outdoorComfortHistory = patio ? (this.rooms.find(room => room.id === patio.id)?.history || []) : [];
+      if (this._plotlyReady) this.plot();
+    } catch (error) {
+      console.warn("[dona portable] history unavailable", error);
+    }
+  }
+
+  // Pair a temperature series and a humidity series (each [{ts, value}]) into
+  // trail points, matching each temperature to the nearest-in-time humidity
+  // sample within 10 minutes — same tolerance as the Home Assistant path.
+  combineSeries(tempSamples, rhSamples) {
+    const toPoints = samples => samples
+      .map(sample => ({ time: new Date(sample.ts), value: Number(sample.value) }))
+      .filter(sample => Number.isFinite(sample.value) && Number.isFinite(sample.time.getTime()))
+      .sort((a, b) => a.time - b.time);
+    const temps = toPoints(tempSamples);
+    const rhs = toPoints(rhSamples);
+    if (!temps.length || !rhs.length) return [];
+    const points = [];
+    let rhIndex = 0;
+    temps.forEach(temp => {
+      while (rhIndex + 1 < rhs.length && rhs[rhIndex + 1].time <= temp.time) rhIndex += 1;
+      const nearest = [rhs[rhIndex], rhs[rhIndex + 1]]
+        .filter(Boolean)
+        .sort((a, b) => Math.abs(a.time - temp.time) - Math.abs(b.time - temp.time))[0];
+      if (!nearest || Math.abs(nearest.time - temp.time) > 10 * 60 * 1000) return;
+      points.push({
+        t: temp.value,
+        rh: nearest.value,
+        w: mixing(temp.value, nearest.value, this.state.pressure),
+        ts: temp.time.toISOString(),
+        hour: temp.time.toLocaleString("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })
+      });
+    });
+    return points;
+  }
+
   combineHistory(tempSeries, rhSeries) {
     const temps = tempSeries.map(record => this.historyValue(record)).filter(Boolean);
     const rhs = rhSeries.map(record => this.historyValue(record)).filter(Boolean);
@@ -3032,7 +3837,7 @@ ${sensors || "    living:\n      label: Living\n      temperature: sensor.climat
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606130011";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606150018";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }

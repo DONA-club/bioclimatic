@@ -77,6 +77,7 @@ class CockpitView:
     group_links: list[tuple[str, str]]
     actuators: list[ActuatorView]
     recommendations: list[dict[str, Any]]
+    group_labels: dict[str, str] = dc_field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -165,6 +166,7 @@ def build_cockpit_view(
         group_links=_group_links(points),
         actuators=[_actuator_view(actuator, measurements) for actuator in site.actuators.values()],
         recommendations=[asdict(item) for item in result.recommendations],
+        group_labels=dict(site.groups),
     )
 
 

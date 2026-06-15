@@ -13,6 +13,7 @@ dependencies = ["requests>=2.31"]
 [project.optional-dependencies]
 standalone = ["PyYAML>=6.0"]
 influx = ["PyYAML>=6.0", "requests>=2.31"]
+mqtt = ["PyYAML>=6.0", "paho-mqtt>=1.6"]
 
 [project.scripts]
 dona-bioclimatic = "dona_bioclimatic.cli:main"

@@ -21,6 +21,7 @@ def main() -> None:
         "init-config",
         "inspect-influx",
         "snapshot",
+        "serve",
     }:
         _print_assessment(Path(sys.argv[1]))
         return
@@ -47,6 +48,17 @@ def main() -> None:
     snapshot.add_argument("--site", type=Path, required=True)
     snapshot.add_argument("--values", type=Path, required=True)
 
+    serve = sub.add_parser("serve", help="Serve the cockpit panel fed by the Python CockpitView (portable bridge)")
+    serve.add_argument("--site", type=Path, required=True)
+    serve.add_argument("--values", type=Path, default=None, help="JSON dict keyed as '<space>.<metric>', re-read each refresh (required unless --live influx)")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8770)
+    serve.add_argument("--pressure", type=float, default=1013.25, help="Atmospheric pressure in hPa")
+    serve.add_argument("--history", default="auto", choices=["auto", "memory", "influx"], help="History backend (auto: Influx if a token is configured, else memory)")
+    serve.add_argument("--live", default="auto", choices=["auto", "file", "influx", "mqtt"], help="Live source (auto: Influx when history is Influx, else the --values file; mqtt needs an mqtt: block)")
+    serve.add_argument("--state-file", type=Path, default=None, help="Where to persist the panel-applied connectivity (default: .dona_connectivity.json next to --site)")
+    serve.add_argument("--no-state", action="store_true", help="Ignore and do not write the persisted connectivity (use CLI flags only)")
+
     args = parser.parse_args()
 
     if args.command is None:
@@ -69,6 +81,10 @@ def main() -> None:
         site = load_site_config(args.site)
         rows = InfluxClient(site.influx).schema_extract(window=args.window, limit=args.limit)
         print(suggest_yaml_mapping(rows))
+    elif args.command == "serve":
+        from .server import serve as serve_cockpit
+
+        serve_cockpit(args.site, args.values, host=args.host, port=args.port, pressure_hpa=args.pressure, history=args.history, live=args.live, state_file=args.state_file, no_state=args.no_state)
 
 
 def _print_assessment(path: Path) -> None:

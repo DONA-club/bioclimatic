@@ -174,6 +174,8 @@ def _command_proposals(snapshot: HouseSnapshot, rooms: list[RoomAssessment]) -> 
 
 def _hourly_recommendations(snapshot: HouseSnapshot) -> list[Recommendation]:
     recommendations: list[Recommendation] = []
+    if not snapshot.rooms:
+        return recommendations
     indoor_avg_temp = mean(room.temp_c for room in snapshot.rooms)
     indoor_avg_ah = mean(_absolute(room) for room in snapshot.rooms)
     for forecast in snapshot.forecast[:24]:

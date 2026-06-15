@@ -6,6 +6,12 @@
       "runtimeExecutable": "python3",
       "runtimeArgs": ["-m", "http.server", "4173", "--directory", "dev"],
       "port": 4173
+    },
+    {
+      "name": "dona-portable",
+      "runtimeExecutable": ".venv/bin/dona-bioclimatic",
+      "runtimeArgs": ["serve", "--site", "config/site_house.yaml", "--values", "examples/latest_values.json", "--port", "8770"],
+      "port": 8770
     }
   ]
 }
