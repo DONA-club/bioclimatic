@@ -3036,6 +3036,8 @@ class DonaPsychroPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll(".config-pane").forEach(pane => {
       pane.classList.toggle("active", pane.dataset.pane === name);
     });
+    // The file browser is shared across panes — close it when leaving its tab.
+    if (this.$("conn-browser")) this.$("conn-browser").hidden = true;
   }
 
   setConnStatus(state, label) {
@@ -3616,7 +3618,7 @@ ${seriesBlock}`;
   }
 }
 
-const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606150016";
+const PANEL_ELEMENT_NAME = "dona-psychro-panel-v202606150017";
 if (!customElements.get(PANEL_ELEMENT_NAME)) {
   customElements.define(PANEL_ELEMENT_NAME, DonaPsychroPanel);
 }

@@ -147,5 +147,43 @@ class ReconfigureTests(unittest.TestCase):
         self.assertEqual(after["living"]["temp_c"], 25.5)
 
 
+class PersistenceTests(unittest.TestCase):
+    def test_save_load_roundtrip_and_perms(self):
+        import os
+
+        from dona_bioclimatic.server import _load_state, _save_state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".dona_connectivity.json"
+            spec = {"live": "mqtt", "history": "memory", "mqtt": {"host": "b", "password": "secret"}}
+            _save_state(path, spec)
+            self.assertEqual(_load_state(path), spec)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_default_state_file_next_to_site(self):
+        from dona_bioclimatic.server import default_state_file
+
+        self.assertEqual(default_state_file(Path("/x/y/site.yaml")).name, ".dona_connectivity.json")
+        self.assertEqual(default_state_file(Path("/x/y/site.yaml")).parent, Path("/x/y"))
+
+    def test_build_service_applies_persisted_spec(self):
+        from dona_bioclimatic.server import _save_state, build_service
+        from dona_bioclimatic.sources import FileLiveSource as FLS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            site_path = Path(tmp) / "site.yaml"
+            site_path.write_text(
+                "site_key: t\nlabel: T\nkind: home\nspaces:\n  living:\n    label: Living\n    kind: interior\n",
+                encoding="utf-8",
+            )
+            values = write_values({"living.temperature": 20.0, "living.humidity": 55.0})
+            state = Path(tmp) / ".dona_connectivity.json"
+            _save_state(state, {"live": "file", "history": "memory", "values_path": str(values)})
+            # CLI says live=auto/no values, but the persisted spec should win.
+            service = build_service(site_path, None, state_file=state)
+            self.assertIsInstance(service.live_source, FLS)
+            self.assertEqual(service.state_file, state)
+
+
 if __name__ == "__main__":
     unittest.main()

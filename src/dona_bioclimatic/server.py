@@ -69,6 +69,8 @@ class CockpitService:
         self._thread: threading.Thread | None = None
         self._subscribers: set[queue.Queue] = set()
         self._subscribers_lock = threading.Lock()
+        # Where the panel-applied connectivity spec is persisted (set by build_service).
+        self.state_file: Path | None = None
 
     def refresh(self) -> None:
         """Pull latest values, record them into history, rebuild the view.
@@ -324,12 +326,37 @@ def _make_handler(service: CockpitService):
             except Exception as exc:  # bad spec / unreachable backend -> 400, service untouched on parse error
                 self._send_json({"error": str(exc)}, status=400)
                 return
+            # Persist the accepted spec so the source survives a restart.
+            if service.state_file is not None:
+                _save_state(service.state_file, spec)
             self._send_json(service.connectivity())
 
         def log_message(self, fmt: str, *args) -> None:  # quieter terminal
             return
 
     return CockpitHandler
+
+
+def default_state_file(site_path: Path) -> Path:
+    """Where the panel-applied connectivity is remembered: a dotfile next to the
+    site config, so each site keeps its own last-applied source."""
+    return Path(site_path).resolve().parent / ".dona_connectivity.json"
+
+
+def _save_state(path: Path, spec: dict) -> None:
+    """Persist the applied connectivity spec (incl. secrets) with 0600 perms."""
+    try:
+        path.write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.chmod(path, 0o600)
+    except OSError:
+        pass  # persistence is best-effort; never break a successful apply
+
+
+def _load_state(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def build_service(
@@ -339,6 +366,7 @@ def build_service(
     history: str = "auto",
     live: str = "auto",
     refresh_seconds: float = 5.0,
+    state_file: Path | None = None,
 ) -> CockpitService:
     """Assemble a CockpitService from config + chosen source/provider.
 
@@ -347,11 +375,23 @@ def build_service(
     configured, else memory). `live` selects where live values come from
     ('file' reads --values; 'influx' reads the latest of each mapped sensor;
     'auto' follows the history choice).
+
+    If `state_file` holds a previously applied spec, it takes precedence over the
+    CLI-derived source — the panel's last choice wins across restarts.
     """
     site = load_site_config(site_path)
-    history_provider = _select_history_provider(site, history)
-    live_source = _select_live_source(site, live, history, values_path, history_provider)
-    return CockpitService(site, live_source, history_provider, pressure_hpa=pressure_hpa, refresh_seconds=refresh_seconds)
+    persisted = _load_state(state_file) if state_file is not None else None
+    if persisted:
+        try:
+            live_source, history_provider, pressure_hpa = build_sources_from_spec(site, persisted)
+        except Exception:
+            persisted = None
+    if not persisted:
+        history_provider = _select_history_provider(site, history)
+        live_source = _select_live_source(site, live, history, values_path, history_provider)
+    service = CockpitService(site, live_source, history_provider, pressure_hpa=pressure_hpa, refresh_seconds=refresh_seconds)
+    service.state_file = state_file
+    return service
 
 
 def _influx_token_present(site: SiteConfig) -> bool:
@@ -519,14 +559,20 @@ def serve(
     pressure_hpa: float = 1013.25,
     history: str = "auto",
     live: str = "auto",
+    state_file: Path | None = None,
+    no_state: bool = False,
 ) -> None:
     """Run the portable cockpit server until interrupted."""
-    service = build_service(site_path, values_path, pressure_hpa=pressure_hpa, history=history, live=live)
+    resolved_state = None if no_state else (state_file or default_state_file(site_path))
+    service = build_service(
+        site_path, values_path, pressure_hpa=pressure_hpa, history=history, live=live, state_file=resolved_state
+    )
     service.start()
     httpd = ThreadingHTTPServer((host, port), _make_handler(service))
+    state_note = f", state={resolved_state}" if resolved_state else ""
     print(
         f"Dona cockpit portable sur http://{host}:{port}/  "
-        f"(site={site_path}, live={type(service.live_source).__name__}, history={type(service.history_provider).__name__})"
+        f"(site={site_path}, live={type(service.live_source).__name__}, history={type(service.history_provider).__name__}{state_note})"
     )
     print("Ctrl+C pour arreter.")
     try:
