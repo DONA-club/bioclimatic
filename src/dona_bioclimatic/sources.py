@@ -45,6 +45,16 @@ def parse_window(window: str, default_seconds: int = 12 * 3600) -> timedelta:
     return timedelta(seconds=float(match.group(1)) * _WINDOW_UNITS[match.group(2)])
 
 
+def _parse_iso(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 @runtime_checkable
 class LiveSource(Protocol):
     """Returns the latest normalized values, keyed `<space>.<metric>`."""
@@ -75,6 +85,58 @@ class FileLiveSource:
     def read(self) -> dict[str, float]:
         payload = json.loads(self.path.read_text(encoding="utf-8"))
         return {str(k): float(v) for k, v in payload.items()}
+
+
+class FileHistoryProvider:
+    """HistoryProvider backed by a JSON file of series.
+
+    Accepts either `{"series": {"<space>.<metric>": [{"ts","value"}]}}` (the
+    /api/history shape, so a saved response can be replayed) or the flat
+    `{"<space>.<metric>": [{"ts","value"}]}`. Re-read on each call.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+
+    def record(self, values: dict[str, float], ts: datetime) -> None:  # pull-based
+        return None
+
+    def history(self, series: list[str] | None, window: str) -> dict[str, list[SeriesSample]]:
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        data = raw.get("series", raw) if isinstance(raw, dict) else {}
+        cutoff = datetime.now(timezone.utc) - parse_window(window)
+        keys = series if series else list(data.keys())
+        result: dict[str, list[SeriesSample]] = {}
+        for key in keys:
+            points = data.get(key) or []
+            samples = []
+            for point in points:
+                ts = _parse_iso(point.get("ts") if isinstance(point, dict) else None)
+                value = point.get("value") if isinstance(point, dict) else None
+                if ts is None or value is None:
+                    continue
+                try:
+                    samples.append(SeriesSample(ts=ts, value=float(value)))
+                except (TypeError, ValueError):
+                    continue
+            recent = [sample for sample in samples if sample.ts >= cutoff]
+            if recent:
+                result[key] = recent
+        return result
+
+
+class HistoryBackedLiveSource:
+    """LiveSource that derives live values from a HistoryProvider's most recent
+    samples — the "live based on recent history" option. Works with any provider
+    (Influx range, file history); the latest value of each series is the live one."""
+
+    def __init__(self, provider: "HistoryProvider", window: str = "15m") -> None:
+        self.provider = provider
+        self.window = window
+
+    def read(self) -> dict[str, float]:
+        data = self.provider.history(None, self.window)
+        return {key: samples[-1].value for key, samples in data.items() if samples}
 
 
 class MemoryHistoryProvider:

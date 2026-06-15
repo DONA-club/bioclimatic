@@ -176,18 +176,16 @@ class CockpitService:
             series = sorted(self._store.values.keys())
         live_name = type(self.live_source).__name__
         history_name = type(self.history_provider).__name__
-        mode = {
-            ("FileLiveSource", "MemoryHistoryProvider"): "file_memory",
-            ("InfluxLiveSource", "InfluxHistoryProvider"): "influx",
-            ("MqttLiveSource", "InfluxHistoryProvider"): "mqtt_influx",
-            ("MqttLiveSource", "MemoryHistoryProvider"): "mqtt_memory",
-        }.get((live_name, history_name), "custom")
+        live = {"FileLiveSource": "file", "MqttLiveSource": "mqtt", "InfluxLiveSource": "history", "HistoryBackedLiveSource": "history"}.get(live_name, "file")
+        history = {"InfluxHistoryProvider": "influx", "FileHistoryProvider": "file", "MemoryHistoryProvider": "memory"}.get(history_name, "memory")
         return {
-            "mode": mode,
+            "live": live,
+            "history": history,
             "live_source": live_name,
             "history_provider": history_name,
             "pressure_hpa": self.pressure_hpa,
             "refresh_seconds": self.refresh_seconds,
+            "site_kind": site.kind,
             "mqtt": (
                 {"host": site.mqtt.host, "port": site.mqtt.port, "base_topic": site.mqtt.base_topic}
                 if site.mqtt
@@ -195,6 +193,11 @@ class CockpitService:
             ),
             "influx": ({"url": site.influx.url, "bucket": site.influx.bucket} if site.influx else None),
             "series": series,
+            "spaces": [
+                {"key": space.key, "label": space.label, "kind": space.kind, "group": space.group}
+                for space in site.spaces.values()
+            ],
+            "group_labels": dict(site.groups),
             "health": self.health(),
         }
 
@@ -258,6 +261,9 @@ def _make_handler(service: CockpitService):
                 self._send_json(service.health())
             elif route == "/api/connectivity":
                 self._send_json(service.connectivity())
+            elif route == "/api/browse":
+                start = (query.get("path") or [""])[0]
+                self._send_json(_browse_dir(start))
             elif route.startswith("/static/") or route.startswith("/local/dona-psychro/"):
                 # Both prefixes map to the panel asset dir: /static/ is the portable
                 # convention, /local/dona-psychro/ is the path the panel hardcodes for
@@ -352,64 +358,121 @@ def _influx_token_present(site: SiteConfig) -> bool:
     return bool(os.getenv(site.influx.token_env)) if site.influx else False
 
 
+_MODE_TO_PAIR = {
+    "file_memory": ("file", "memory"),
+    "influx": ("history", "influx"),
+    "mqtt_influx": ("mqtt", "influx"),
+    "mqtt_memory": ("mqtt", "memory"),
+}
+
+
 def build_sources_from_spec(site: SiteConfig, spec: dict) -> tuple[LiveSource, HistoryProvider, float]:
     """Build (live_source, history_provider, pressure) from a panel POST spec.
 
-    The spec's `mode` chooses the live+history pair; `influx`/`mqtt` blocks carry
-    connection details. Secrets (Influx token, MQTT password) are used to build
-    in-memory clients and are never echoed back by /api/connectivity.
+    Live and history are chosen independently: `live` in {file, mqtt, history}
+    (history = derive the live value from the history backend) and `history` in
+    {influx, memory, file}. `influx`/`mqtt` blocks carry connection details;
+    secrets are used to build in-memory clients and never echoed back by
+    /api/connectivity. A legacy combined `mode` is still accepted.
     """
-    mode = str(spec.get("mode", "file_memory"))
+    if "live" not in spec and "history" not in spec and spec.get("mode") in _MODE_TO_PAIR:
+        live_choice, history_choice = _MODE_TO_PAIR[spec["mode"]]
+    else:
+        live_choice = str(spec.get("live", "file"))
+        history_choice = str(spec.get("history", "memory"))
     pressure = float(spec.get("pressure_hpa", 1013.25) or 1013.25)
-    influx_block = spec.get("influx") or {}
-    mqtt_block = spec.get("mqtt") or {}
 
-    def influx_client():
-        from .influx import InfluxClient
+    history_provider = _history_from_spec(site, history_choice, spec)
+    live_source = _live_from_spec(site, live_choice, spec, history_provider)
+    return live_source, history_provider, pressure
 
-        config = InfluxConfig(
-            url=str(influx_block.get("url") or site.influx.url),
-            org=str(influx_block.get("org") or site.influx.org),
-            bucket=str(influx_block.get("bucket") or site.influx.bucket),
-            token_env=site.influx.token_env,
-            default_window=site.influx.default_window,
-            verify_ssl=bool(influx_block.get("verify_ssl", site.influx.verify_ssl)),
-        )
-        token = influx_block.get("token") or os.getenv(config.token_env)
-        return InfluxClient(config, token=token)
 
-    def mqtt_source():
+def _influx_client_from_spec(site: SiteConfig, spec: dict):
+    from .influx import InfluxClient
+
+    block = spec.get("influx") or {}
+    config = InfluxConfig(
+        url=str(block.get("url") or site.influx.url),
+        org=str(block.get("org") or site.influx.org),
+        bucket=str(block.get("bucket") or site.influx.bucket),
+        token_env=site.influx.token_env,
+        default_window=site.influx.default_window,
+        verify_ssl=bool(block.get("verify_ssl", site.influx.verify_ssl)),
+    )
+    token = block.get("token") or os.getenv(config.token_env)
+    return InfluxClient(config, token=token)
+
+
+def _history_from_spec(site: SiteConfig, choice: str, spec: dict) -> HistoryProvider:
+    if choice == "influx":
+        from .influx import InfluxHistoryProvider
+
+        return InfluxHistoryProvider(site, client=_influx_client_from_spec(site, spec))
+    if choice == "file":
+        path = spec.get("history_path")
+        if not path:
+            raise ValueError("Le fournisseur d'historique Fichier requiert un chemin (history_path).")
+        from .sources import FileHistoryProvider
+
+        return FileHistoryProvider(Path(path))
+    return MemoryHistoryProvider()
+
+
+def _live_from_spec(site: SiteConfig, choice: str, spec: dict, history_provider: HistoryProvider) -> LiveSource:
+    if choice == "mqtt":
         from .mqtt import MqttLiveSource
 
+        block = spec.get("mqtt") or {}
         config = MqttConfig(
-            host=str(mqtt_block.get("host") or "127.0.0.1"),
-            port=int(mqtt_block.get("port") or 1883),
-            base_topic=str(mqtt_block.get("base_topic") or "dona").rstrip("/"),
-            username=(mqtt_block.get("username") or None),
-            password=(mqtt_block.get("password") or None),
-            tls=bool(mqtt_block.get("tls", False)),
+            host=str(block.get("host") or "127.0.0.1"),
+            port=int(block.get("port") or 1883),
+            base_topic=str(block.get("base_topic") or "dona").rstrip("/"),
+            username=(block.get("username") or None),
+            password=(block.get("password") or None),
+            tls=bool(block.get("tls", False)),
         )
         return MqttLiveSource(config)
-
-    if mode == "influx":
+    if choice == "history":
+        # Derive live from the history backend: Influx uses the efficient latest()
+        # query; any other provider reads its most recent samples.
         from .influx import InfluxHistoryProvider, InfluxLiveSource
+        from .sources import HistoryBackedLiveSource
 
-        client = influx_client()
-        return InfluxLiveSource(site, client=client), InfluxHistoryProvider(site, client=client), pressure
-    if mode in ("mqtt_influx", "mqtt_memory"):
-        live = mqtt_source()
-        if mode == "mqtt_influx":
-            from .influx import InfluxHistoryProvider
+        if isinstance(history_provider, InfluxHistoryProvider):
+            return InfluxLiveSource(site, client=history_provider.client)
+        return HistoryBackedLiveSource(history_provider)
+    path = spec.get("values_path")
+    if not path:
+        raise ValueError("La source live Fichier requiert un chemin (values_path).")
+    return FileLiveSource(Path(path))
 
-            history: HistoryProvider = InfluxHistoryProvider(site, client=influx_client())
-        else:
-            history = MemoryHistoryProvider()
-        return live, history, pressure
-    # default: file mode with the in-memory ring buffer
-    values_path = spec.get("values_path")
-    if not values_path:
-        raise ValueError("Le mode Fichier requiert un chemin (values_path).")
-    return FileLiveSource(Path(values_path)), MemoryHistoryProvider(), pressure
+
+def _browse_dir(path: str) -> dict:
+    """List directories and .json files under `path` for the panel file picker.
+
+    Server-side (the values/history file lives on the hub, not the browser).
+    Defaults to the home directory. Hidden entries are skipped. Errors (e.g.
+    permission denied) are returned as a field, never raised.
+    """
+    base = Path(path).expanduser() if path else Path.home()
+    try:
+        base = base.resolve()
+        if base.is_file():
+            base = base.parent
+        if not base.is_dir():
+            base = Path.home().resolve()
+        entries = []
+        for child in sorted(base.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+            if child.name.startswith("."):
+                continue
+            is_dir = child.is_dir()
+            if not is_dir and child.suffix.lower() != ".json":
+                continue
+            entries.append({"name": child.name, "type": "dir" if is_dir else "file", "path": str(child)})
+        parent = str(base.parent) if base.parent != base else None
+        return {"path": str(base), "parent": parent, "entries": entries}
+    except Exception as exc:  # permission denied, etc.
+        return {"path": str(base), "parent": None, "entries": [], "error": str(exc)}
 
 
 def _select_history_provider(site: SiteConfig, history: str) -> HistoryProvider:

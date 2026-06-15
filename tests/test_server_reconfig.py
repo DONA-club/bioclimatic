@@ -72,13 +72,70 @@ class BuildSourcesFromSpecTests(unittest.TestCase):
         self.assertIs(live.client, history.client)
 
 
+class DecoupledLiveHistoryTests(unittest.TestCase):
+    def test_independent_live_and_history(self):
+        site = make_site()
+        path = write_values({"living.temperature": 21.0, "living.humidity": 60.0})
+        # live=file, history=influx are chosen independently
+        live, history, _ = build_sources_from_spec(
+            site, {"live": "file", "history": "influx", "values_path": str(path), "influx": {"bucket": "b2"}}
+        )
+        self.assertIsInstance(live, FileLiveSource)
+        from dona_bioclimatic.influx import InfluxHistoryProvider
+
+        self.assertIsInstance(history, InfluxHistoryProvider)
+
+    def test_live_from_history_uses_influx_latest(self):
+        from dona_bioclimatic.influx import InfluxLiveSource
+
+        site = make_site()
+        live, history, _ = build_sources_from_spec(site, {"live": "history", "history": "influx"})
+        self.assertIsInstance(live, InfluxLiveSource)
+        self.assertIs(live.client, history.client)  # shared connection
+
+    def test_live_from_history_memory_is_history_backed(self):
+        from dona_bioclimatic.sources import HistoryBackedLiveSource, MemoryHistoryProvider
+
+        site = make_site()
+        live, history, _ = build_sources_from_spec(site, {"live": "history", "history": "memory"})
+        self.assertIsInstance(live, HistoryBackedLiveSource)
+        self.assertIsInstance(history, MemoryHistoryProvider)
+
+    def test_history_file_provider(self):
+        from dona_bioclimatic.sources import FileHistoryProvider
+
+        site = make_site()
+        hist_file = write_values({"series": {"living.temperature": [{"ts": "2026-06-15T10:00:00Z", "value": 21.0}]}})
+        _, history, _ = build_sources_from_spec(site, {"live": "history", "history": "file", "history_path": str(hist_file)})
+        self.assertIsInstance(history, FileHistoryProvider)
+
+
+class BrowseTests(unittest.TestCase):
+    def test_browse_lists_dirs_and_json(self):
+        from dona_bioclimatic.server import _browse_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "sub").mkdir()
+            (Path(tmp) / "values.json").write_text("{}")
+            (Path(tmp) / "notes.txt").write_text("x")
+            (Path(tmp) / ".hidden.json").write_text("{}")
+            result = _browse_dir(tmp)
+            names = {(e["name"], e["type"]) for e in result["entries"]}
+            self.assertIn(("sub", "dir"), names)
+            self.assertIn(("values.json", "file"), names)
+            self.assertNotIn(("notes.txt", "file"), names)  # non-json filtered
+            self.assertFalse(any(e["name"].startswith(".") for e in result["entries"]))
+            self.assertIsNotNone(result["parent"])
+
+
 class ReconfigureTests(unittest.TestCase):
     def test_reconfigure_swaps_source_and_refreshes(self):
         site = make_site()
         path_a = write_values({"living.temperature": 21.0, "living.humidity": 60.0})
         service = CockpitService(site, FileLiveSource(path_a), MemoryHistoryProvider())
         service.refresh()
-        self.assertEqual(service.connectivity()["mode"], "file_memory")
+        conn = service.connectivity()
+        self.assertEqual((conn["live"], conn["history"]), ("file", "memory"))
         first = {p["key"]: p for p in service.cockpit_view()["points"]}
         self.assertEqual(first["living"]["temp_c"], 21.0)
 
