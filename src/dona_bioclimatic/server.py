@@ -29,6 +29,7 @@ import mimetypes
 import os
 import queue
 import threading
+import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -70,12 +71,13 @@ class CockpitService:
         self._subscribers: set[queue.Queue] = set()
         self._subscribers_lock = threading.Lock()
         # Set by build_service. state_file/mapping_file persist the panel-applied
-        # connectivity and mapping; site_path + _spec let a mapping change rebuild
-        # the sources against the updated spaces.
+        # connectivity and mapping; site_path lets a mapping change rebuild the
+        # sources against the updated spaces. conn_state holds the saved live/
+        # history source profiles (multi-source aggregation, one active each).
         self.state_file: Path | None = None
         self.mapping_file: Path | None = None
         self.site_path: Path | None = None
-        self._spec: dict = {}
+        self.conn_state: dict = {}
 
     def refresh(self) -> None:
         """Pull latest values, record them into history, rebuild the view.
@@ -172,14 +174,74 @@ class CockpitService:
         """Replace the spaces/groups mapping and rebuild sources against it.
 
         The overlay (edited in the panel) is merged over the YAML site config and
-        becomes the effective spaces; the live/history sources are rebuilt from the
-        last connectivity spec so Influx sensor resolution picks up the new mapping.
+        becomes the effective spaces; the active live/history profiles are rebuilt
+        against it so Influx sensor resolution picks up the new mapping.
         """
         if self.site_path is None:
             raise RuntimeError("site_path inconnu: mapping non modifiable")
         self.site = _site_with_overlay(self.site_path, overlay)
-        live, history, pressure = build_sources_from_spec(self.site, self._spec or {"live": "file", "history": "memory"})
-        self.reconfigure(live, history, pressure)
+        self._reconfigure_from_state()
+
+    def _active_specs(self) -> tuple[dict, dict]:
+        """The specs of the currently active live/history profiles (or defaults)."""
+        return _active_specs_from_state(self.conn_state)
+
+    def _reconfigure_from_state(self) -> None:
+        """Rebuild live/history sources from the active profiles and hot-swap."""
+        live_spec, history_spec = self._active_specs()
+        live_source, history_provider, pressure = build_sources_from_profiles(self.site, live_spec, history_spec)
+        self.reconfigure(live_source, history_provider, self.conn_state.get("pressure_hpa", pressure))
+
+    def _persist_conn_state(self) -> None:
+        if self.state_file is not None:
+            _save_state(self.state_file, self.conn_state)
+
+    def save_profile(self, kind: str, profile: dict) -> str:
+        """Add or update a saved live/history source profile.
+
+        Secrets (mqtt password / influx token) the panel never echoes back are
+        preserved from the existing profile if the incoming spec omits them.
+        """
+        key, _active_key = _profile_keys(kind)
+        profiles = self.conn_state.setdefault(key, [])
+        spec = dict(profile.get("spec") or {})
+        pid = str(profile.get("id") or uuid.uuid4().hex[:8])
+        name = str(profile.get("name") or "Profil")
+        existing = next((p for p in profiles if p.get("id") == pid), None)
+        old_spec = (existing or {}).get("spec") or {}
+        for block, secret in (("mqtt", "password"), ("influx", "token")):
+            if isinstance(spec.get(block), dict) and not spec[block].get(secret):
+                kept = (old_spec.get(block) or {}).get(secret)
+                if kept:
+                    spec[block][secret] = kept
+        if existing:
+            existing["name"] = name
+            existing["spec"] = spec
+        else:
+            profiles.append({"id": pid, "name": name, "spec": spec})
+        self._persist_conn_state()
+        return pid
+
+    def delete_profile(self, kind: str, profile_id: str) -> None:
+        key, active_key = _profile_keys(kind)
+        profiles = self.conn_state.get(key) or []
+        self.conn_state[key] = [p for p in profiles if p.get("id") != profile_id]
+        if self.conn_state.get(active_key) == profile_id:
+            remaining = self.conn_state[key]
+            self.conn_state[active_key] = remaining[0]["id"] if remaining else None
+            self._reconfigure_from_state()
+        self._persist_conn_state()
+
+    def activate_profile(self, kind: str, profile_id: str, pressure_hpa: float | None = None) -> None:
+        key, active_key = _profile_keys(kind)
+        profiles = self.conn_state.get(key) or []
+        if not any(p.get("id") == profile_id for p in profiles):
+            raise ValueError("Profil introuvable.")
+        self.conn_state[active_key] = profile_id
+        if pressure_hpa is not None:
+            self.conn_state["pressure_hpa"] = pressure_hpa
+        self._reconfigure_from_state()
+        self._persist_conn_state()
 
     def start(self) -> None:
         # Push sources (MQTT) need their network loop running before the first read.
@@ -203,6 +265,12 @@ class CockpitService:
         with self._lock:
             return dict(self._view)
 
+    def values(self) -> dict[str, float]:
+        """Raw normalized store `<space>.<metric>: value` — what a remote Dona node
+        consumes for federation (already mapped, no remapping needed)."""
+        with self._lock:
+            return dict(self._store.values)
+
     def history(self, series: list[str] | None, window: str) -> dict[str, object]:
         data = self.history_provider.history(series, window)
         return {
@@ -217,8 +285,15 @@ class CockpitService:
             series = sorted(self._store.values.keys())
         live_name = type(self.live_source).__name__
         history_name = type(self.history_provider).__name__
-        live = {"FileLiveSource": "file", "MqttLiveSource": "mqtt", "InfluxLiveSource": "history", "HistoryBackedLiveSource": "history"}.get(live_name, "file")
-        history = {"InfluxHistoryProvider": "influx", "FileHistoryProvider": "file", "MemoryHistoryProvider": "memory"}.get(history_name, "memory")
+        live = {"FileLiveSource": "file", "MqttLiveSource": "mqtt", "InfluxLiveSource": "history",
+                "HistoryBackedLiveSource": "history", "DonaRemoteLiveSource": "remote"}.get(live_name, "file")
+        history = {"InfluxHistoryProvider": "influx", "FileHistoryProvider": "file",
+                   "MemoryHistoryProvider": "memory", "DonaRemoteHistoryProvider": "remote"}.get(history_name, "memory")
+        remote_url = getattr(self.live_source, "base_url", None) or getattr(self.history_provider, "base_url", None)
+        state = self.conn_state or {}
+        # Orange ("portable"): only fixed-file/in-memory sources, nothing live or
+        # remote. Green ("connected"): a live push/poll or remote backend is active.
+        status = "portable" if (live == "file" and history in ("memory", "file")) else "connected"
         return {
             "live": live,
             "history": history,
@@ -227,6 +302,12 @@ class CockpitService:
             "pressure_hpa": self.pressure_hpa,
             "refresh_seconds": self.refresh_seconds,
             "site_kind": site.kind,
+            "status": status,
+            "live_profiles": [_redact_profile(p) for p in (state.get("live_profiles") or [])],
+            "active_live": state.get("active_live"),
+            "history_profiles": [_redact_profile(p) for p in (state.get("history_profiles") or [])],
+            "active_history": state.get("active_history"),
+            "remote": ({"url": remote_url} if remote_url else None),
             "mqtt": (
                 {"host": site.mqtt.host, "port": site.mqtt.port, "base_topic": site.mqtt.base_topic}
                 if site.mqtt
@@ -288,6 +369,8 @@ def _make_handler(service: CockpitService):
                 self._send_file(WEB_DIR / "index.html")
             elif route == "/api/cockpit":
                 self._send_json(service.cockpit_view())
+            elif route == "/api/values":
+                self._send_json(service.values())
             elif route == "/api/history":
                 window = (query.get("window") or ["12h"])[0]
                 series_param = (query.get("series") or [""])[0]
@@ -356,7 +439,7 @@ def _make_handler(service: CockpitService):
 
         def do_POST(self) -> None:  # noqa: N802
             route = urlparse(self.path).path
-            if route not in ("/api/connectivity", "/api/mapping", "/api/influx-schema"):
+            if route not in ("/api/connectivity", "/api/mapping", "/api/influx-schema", "/api/remote-mapping"):
                 self._send(404, b"Not found", "text/plain; charset=utf-8")
                 return
             length = int(self.headers.get("Content-Length", 0) or 0)
@@ -372,14 +455,29 @@ def _make_handler(service: CockpitService):
                 except Exception as exc:
                     self._send_json({"error": str(exc)}, status=200)
                 return
+            if route == "/api/remote-mapping":
+                try:
+                    self._send_json(_fetch_remote_mapping(body.get("url")))
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=200)
+                return
             try:
                 if route == "/api/connectivity":
-                    live, history, pressure = build_sources_from_spec(service.site, body)
-                    service.reconfigure(live, history, pressure)
-                    service._spec = body
-                    if service.state_file is not None:
-                        _save_state(service.state_file, body)
-                    self._send_json(service.connectivity())
+                    action = body.get("action")
+                    if action == "save_profile":
+                        saved_id = service.save_profile(str(body.get("kind")), body.get("profile") or {})
+                        self._send_json({**service.connectivity(), "saved_id": saved_id})
+                    elif action == "delete_profile":
+                        service.delete_profile(str(body.get("kind")), str(body.get("id")))
+                        self._send_json(service.connectivity())
+                    elif action == "activate_profile":
+                        pressure = body.get("pressure_hpa")
+                        service.activate_profile(
+                            str(body.get("kind")), str(body.get("id")), float(pressure) if pressure is not None else None
+                        )
+                        self._send_json(service.connectivity())
+                    else:
+                        raise ValueError(f"Action de connectivité inconnue : {action!r}")
                 else:  # /api/mapping
                     service.apply_mapping(body)
                     if service.mapping_file is not None:
@@ -445,23 +543,30 @@ def build_service(
         except Exception:
             overlay = None
     persisted = _load_state(state_file) if state_file is not None else None
-    spec = persisted
-    if persisted:
+    conn_state: dict | None = None
+    if persisted and isinstance(persisted, dict) and "live_profiles" in persisted:
+        conn_state = persisted
+        try:
+            live_spec, history_spec = _active_specs_from_state(conn_state)
+            live_source, history_provider, resolved_pressure = build_sources_from_profiles(site, live_spec, history_spec)
+            pressure_hpa = conn_state.get("pressure_hpa", resolved_pressure)
+        except Exception:
+            conn_state = None
+    if conn_state is None and persisted:
         try:
             live_source, history_provider, pressure_hpa = build_sources_from_spec(site, persisted)
         except Exception:
             persisted = None
-    if not persisted:
+    if conn_state is None and not persisted:
         history_provider = _select_history_provider(site, history)
         live_source = _select_live_source(site, live, history, values_path, history_provider)
-        spec = {"live": live, "history": history}
-        if values_path is not None:
-            spec["values_path"] = str(values_path)
+    if conn_state is None:
+        conn_state = _seed_conn_state(live_source, history_provider, pressure_hpa)
     service = CockpitService(site, live_source, history_provider, pressure_hpa=pressure_hpa, refresh_seconds=refresh_seconds)
     service.state_file = state_file
     service.mapping_file = mapping_file
     service.site_path = site_path
-    service._spec = spec or {"live": "file", "history": "memory"}
+    service.conn_state = conn_state
     return service
 
 
@@ -518,6 +623,127 @@ def build_sources_from_spec(site: SiteConfig, spec: dict) -> tuple[LiveSource, H
     return live_source, history_provider, pressure
 
 
+def build_sources_from_profiles(site: SiteConfig, live_spec: dict, history_spec: dict) -> tuple[LiveSource, HistoryProvider, float]:
+    """Build (live_source, history_provider, pressure) from the active live and
+    history profile specs (each shaped like a `build_sources_from_spec` spec, but
+    only the keys relevant to that side)."""
+    live_spec = live_spec or {}
+    history_spec = history_spec or {}
+    pressure = float(live_spec.get("pressure_hpa") or history_spec.get("pressure_hpa") or 1013.25)
+    history_choice = str(history_spec.get("history", "memory"))
+    live_choice = str(live_spec.get("live", "file"))
+    history_provider = _history_from_spec(site, history_choice, history_spec)
+    live_source = _live_from_spec(site, live_choice, live_spec, history_provider)
+    return live_source, history_provider, pressure
+
+
+def _profile_keys(kind: str) -> tuple[str, str]:
+    if kind == "live":
+        return "live_profiles", "active_live"
+    if kind == "history":
+        return "history_profiles", "active_history"
+    raise ValueError(f"Type de profil inconnu : {kind!r}")
+
+
+def _active_specs_from_state(state: dict | None) -> tuple[dict, dict]:
+    """The specs of the active live/history profiles in a conn_state dict, or
+    sensible defaults (fixed file live, in-memory history) if none is active."""
+    state = state or {}
+    live_spec = next(
+        (p.get("spec") or {} for p in (state.get("live_profiles") or []) if p.get("id") == state.get("active_live")),
+        None,
+    )
+    history_spec = next(
+        (p.get("spec") or {} for p in (state.get("history_profiles") or []) if p.get("id") == state.get("active_history")),
+        None,
+    )
+    return live_spec or {"live": "file"}, history_spec or {"history": "memory"}
+
+
+def _spec_for_live_source(source: object) -> dict:
+    """Describe an already-built LiveSource as a profile spec, so it can be saved
+    and rebuilt later via `_live_from_spec`."""
+    from .mqtt import MqttLiveSource
+    from .influx import InfluxLiveSource
+    from .sources import DonaRemoteLiveSource, FileLiveSource, HistoryBackedLiveSource
+
+    if isinstance(source, FileLiveSource):
+        return {"live": "file", "values_path": str(source.path)}
+    if isinstance(source, MqttLiveSource):
+        config = source.config
+        return {
+            "live": "mqtt",
+            "mqtt": {
+                "host": config.host,
+                "port": config.port,
+                "base_topic": config.base_topic,
+                "username": config.username,
+                "password": config.password,
+                "tls": config.tls,
+            },
+        }
+    if isinstance(source, DonaRemoteLiveSource):
+        return {"live": "remote", "remote": {"url": source.base_url}}
+    if isinstance(source, (InfluxLiveSource, HistoryBackedLiveSource)):
+        return {"live": "history"}
+    return {"live": "file"}
+
+
+def _spec_for_history_provider(provider: object) -> dict:
+    """Describe an already-built HistoryProvider as a profile spec, so it can be
+    saved and rebuilt later via `_history_from_spec`."""
+    from .influx import InfluxHistoryProvider
+    from .sources import DonaRemoteHistoryProvider, FileHistoryProvider
+
+    if isinstance(provider, InfluxHistoryProvider):
+        config = provider.client.config
+        return {
+            "history": "influx",
+            "influx": {"url": config.url, "org": config.org, "bucket": config.bucket, "token": provider.client.token},
+        }
+    if isinstance(provider, FileHistoryProvider):
+        return {"history": "file", "history_path": str(provider.path)}
+    if isinstance(provider, DonaRemoteHistoryProvider):
+        return {"history": "remote", "remote": {"url": provider.base_url}}
+    return {"history": "memory"}
+
+
+def _seed_conn_state(live_source: object, history_provider: object, pressure_hpa: float) -> dict:
+    """Build a single-profile conn_state describing the sources a service was
+    constructed with — the starting point before the panel adds more profiles."""
+    live_id, history_id = "default-live", "default-history"
+    return {
+        "live_profiles": [{"id": live_id, "name": "Source initiale", "spec": _spec_for_live_source(live_source)}],
+        "active_live": live_id,
+        "history_profiles": [
+            {"id": history_id, "name": "Historique initial", "spec": _spec_for_history_provider(history_provider)}
+        ],
+        "active_history": history_id,
+        "pressure_hpa": pressure_hpa,
+    }
+
+
+def _redact_spec(spec: dict) -> dict:
+    """Drop secrets (mqtt password / influx token) from a profile spec, replacing
+    them with a boolean presence flag so the panel knows one is set."""
+    out = dict(spec or {})
+    if isinstance(out.get("mqtt"), dict):
+        mqtt = dict(out["mqtt"])
+        if mqtt.pop("password", None):
+            mqtt["has_password"] = True
+        out["mqtt"] = mqtt
+    if isinstance(out.get("influx"), dict):
+        influx = dict(out["influx"])
+        if influx.pop("token", None):
+            influx["has_token"] = True
+        out["influx"] = influx
+    return out
+
+
+def _redact_profile(profile: dict) -> dict:
+    return {"id": profile.get("id"), "name": profile.get("name"), "spec": _redact_spec(profile.get("spec") or {})}
+
+
 def _influx_client_from_spec(site: SiteConfig, spec: dict):
     from .influx import InfluxClient
 
@@ -534,7 +760,18 @@ def _influx_client_from_spec(site: SiteConfig, spec: dict):
     return InfluxClient(config, token=token)
 
 
+def _remote_url(spec: dict) -> str:
+    url = (spec.get("remote") or {}).get("url")
+    if not url:
+        raise ValueError("L'URL du système Dona distant est requise.")
+    return str(url)
+
+
 def _history_from_spec(site: SiteConfig, choice: str, spec: dict) -> HistoryProvider:
+    if choice == "remote":
+        from .sources import DonaRemoteHistoryProvider
+
+        return DonaRemoteHistoryProvider(_remote_url(spec))
     if choice == "influx":
         from .influx import InfluxHistoryProvider
 
@@ -550,6 +787,10 @@ def _history_from_spec(site: SiteConfig, choice: str, spec: dict) -> HistoryProv
 
 
 def _live_from_spec(site: SiteConfig, choice: str, spec: dict, history_provider: HistoryProvider) -> LiveSource:
+    if choice == "remote":
+        from .sources import DonaRemoteLiveSource
+
+        return DonaRemoteLiveSource(_remote_url(spec))
     if choice == "mqtt":
         from .mqtt import MqttLiveSource
 
@@ -576,6 +817,16 @@ def _live_from_spec(site: SiteConfig, choice: str, spec: dict, history_provider:
     if not path:
         raise ValueError("La source live Fichier requiert un chemin (values_path).")
     return FileLiveSource(Path(path))
+
+
+def _fetch_remote_mapping(url: str | None) -> dict:
+    """Proxy a remote Dona node's GET /api/mapping so its already-normalized
+    spaces can be imported into the editor in one click (no remapping)."""
+    from .sources import _http_get_json
+
+    if not url:
+        raise ValueError("URL du système Dona distant manquante.")
+    return _http_get_json(f"{str(url).rstrip('/')}/api/mapping", 8.0)
 
 
 def _discover_influx_schema(service: CockpitService, body: dict) -> dict:

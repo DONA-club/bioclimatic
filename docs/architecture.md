@@ -102,17 +102,36 @@ flowchart LR
   File["Fichier JSON"] --> Hub
   MQTT["MQTT (MqttLiveSource)"] --> Hub
   Influx["InfluxDB (Influx*Source)"] --> Hub
-  Hub["CockpitService\nnormalise space.metric"] --> Stream["/api/stream (SSE)"]
+  Remote["Noeud Dona distant\n(DonaRemote*Source)"] --> Hub
+  Hub["CockpitService\nnormalise space.metric\n(profils Live/Historique,\nun actif par cote)"] --> Stream["/api/stream (SSE)"]
   Hub --> History["/api/history"]
+  Hub --> Values["/api/values"]
   Hub --> Cockpit["/api/cockpit"]
   Stream --> Panel["Panel (set cockpit)"]
   History --> Panel
+  Values --> RemoteHub["Autre noeud Dona\n(DonaRemoteLiveSource)"]
+  History --> RemoteHub2["Autre noeud Dona\n(DonaRemoteHistoryProvider)"]
 ```
 
 Adaptateurs : `LiveSource` = `FileLiveSource` | `InfluxLiveSource` |
-`MqttLiveSource` ; `HistoryProvider` = `MemoryHistoryProvider` (sans dependance) |
-`InfluxHistoryProvider`. Routes : `/api/cockpit`, `/api/stream` (SSE),
-`/api/history`, `/api/health`, `/api/connectivity`.
+`MqttLiveSource` | `HistoryBackedLiveSource` | `DonaRemoteLiveSource` ;
+`HistoryProvider` = `MemoryHistoryProvider` (sans dependance) |
+`InfluxHistoryProvider` | `FileHistoryProvider` | `DonaRemoteHistoryProvider`.
+Routes : `/api/cockpit`, `/api/stream` (SSE), `/api/history`, `/api/values`,
+`/api/health`, `/api/connectivity`, `/api/mapping`, `/api/remote-mapping`.
+
+**Federation** : `DonaRemoteLiveSource`/`DonaRemoteHistoryProvider` consomment
+les series deja normalisees (`<space>.<metric>`) d'un autre noeud Dona via
+`GET /api/values`/`GET /api/history` — sans remapping. Cote panel, l'onglet
+Live affiche l'URL `/api/stream` de ce hub et l'onglet Historique l'URL
+`/api/history`, a renseigner dans un autre hub comme « Systeme Dona distant ».
+
+**Profils** : chaque cote (Live/Historique) garde une liste de profils nommes
+persistants (`conn_state`), un seul actif a la fois ; activer un profil
+permute a chaud (`CockpitService.reconfigure`). La pastille d'etat est orange
+("portable", fichier/memoire uniquement), verte ("connecte", source live/
+historique distante, MQTT ou InfluxDB active) ou rouge (`/api/health` en
+erreur).
 
 Cote panel, `set cockpit(view)` est la pendante portable de `set hass(...)` : le
 meme composant, deux transports, un seul contrat `CockpitView` + series.
