@@ -103,6 +103,22 @@ class InfluxClient:
                     points[f"{space.key}.{metric}"] = point
         return points
 
+    def discover_schema(self, bucket: str | None = None, limit: int = 500) -> dict[str, list[str]]:
+        """Discover what is available in the bucket (the 'référentiel'): the
+        measurements, field keys and tag keys the mapping editor binds against."""
+        bucket = bucket or self.config.bucket
+
+        def values(fn: str) -> list[str]:
+            rows = self.query_csv(f'import "influxdata/influxdb/schema"\n{fn}\n  |> limit(n: {int(limit)})')
+            found = {row.get("_value") for row in rows if row.get("_value")}
+            return sorted(value for value in found if value and not str(value).startswith("_"))
+
+        return {
+            "measurements": values(f'schema.measurements(bucket: "{_escape(bucket)}")'),
+            "fields": values(f'schema.fieldKeys(bucket: "{_escape(bucket)}")'),
+            "tag_keys": values(f'schema.tagKeys(bucket: "{_escape(bucket)}")'),
+        }
+
     def schema_extract(self, bucket: str | None = None, window: str = "30d", limit: int = 300) -> list[dict[str, str]]:
         """Return a compact list of observed measurements/fields/tag keys."""
 

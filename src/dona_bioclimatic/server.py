@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .config_schema import InfluxConfig, MqttConfig, SiteConfig, load_site_config
+from .config_schema import InfluxConfig, MqttConfig, SiteConfig, SpaceConfig, load_site_config
 from .runtime import MeasurementStore, build_cockpit_view
 from .sources import FileLiveSource, HistoryProvider, LiveSource, MemoryHistoryProvider
 
@@ -69,8 +69,13 @@ class CockpitService:
         self._thread: threading.Thread | None = None
         self._subscribers: set[queue.Queue] = set()
         self._subscribers_lock = threading.Lock()
-        # Where the panel-applied connectivity spec is persisted (set by build_service).
+        # Set by build_service. state_file/mapping_file persist the panel-applied
+        # connectivity and mapping; site_path + _spec let a mapping change rebuild
+        # the sources against the updated spaces.
         self.state_file: Path | None = None
+        self.mapping_file: Path | None = None
+        self.site_path: Path | None = None
+        self._spec: dict = {}
 
     def refresh(self) -> None:
         """Pull latest values, record them into history, rebuild the view.
@@ -141,6 +146,40 @@ class CockpitService:
         if hasattr(live_source, "start"):
             live_source.start()
         self.refresh()
+
+    def mapping(self) -> dict[str, object]:
+        """Current spaces/metrics mapping (the 'besoin'), for the Mapping editor."""
+        site = self.site
+        return {
+            "site_kind": site.kind,
+            "group_labels": dict(site.groups),
+            "spaces": [
+                {
+                    "key": space.key,
+                    "label": space.label,
+                    "kind": space.kind,
+                    "group": space.group,
+                    "sensors": {
+                        metric: {"measurement": ref.measurement, "field": ref.field, "tags": dict(ref.tags)}
+                        for metric, ref in space.sensors.items()
+                    },
+                }
+                for space in site.spaces.values()
+            ],
+        }
+
+    def apply_mapping(self, overlay: dict) -> None:
+        """Replace the spaces/groups mapping and rebuild sources against it.
+
+        The overlay (edited in the panel) is merged over the YAML site config and
+        becomes the effective spaces; the live/history sources are rebuilt from the
+        last connectivity spec so Influx sensor resolution picks up the new mapping.
+        """
+        if self.site_path is None:
+            raise RuntimeError("site_path inconnu: mapping non modifiable")
+        self.site = _site_with_overlay(self.site_path, overlay)
+        live, history, pressure = build_sources_from_spec(self.site, self._spec or {"live": "file", "history": "memory"})
+        self.reconfigure(live, history, pressure)
 
     def start(self) -> None:
         # Push sources (MQTT) need their network loop running before the first read.
@@ -263,6 +302,8 @@ def _make_handler(service: CockpitService):
                 self._send_json(service.health())
             elif route == "/api/connectivity":
                 self._send_json(service.connectivity())
+            elif route == "/api/mapping":
+                self._send_json(service.mapping())
             elif route == "/api/browse":
                 start = (query.get("path") or [""])[0]
                 self._send_json(_browse_dir(start))
@@ -314,22 +355,38 @@ def _make_handler(service: CockpitService):
         do_HEAD = do_GET  # noqa: N815
 
         def do_POST(self) -> None:  # noqa: N802
-            if urlparse(self.path).path != "/api/connectivity":
+            route = urlparse(self.path).path
+            if route not in ("/api/connectivity", "/api/mapping", "/api/influx-schema"):
                 self._send(404, b"Not found", "text/plain; charset=utf-8")
                 return
             length = int(self.headers.get("Content-Length", 0) or 0)
             raw = self.rfile.read(length) if length else b"{}"
             try:
-                spec = json.loads(raw or b"{}")
-                live, history, pressure = build_sources_from_spec(service.site, spec)
-                service.reconfigure(live, history, pressure)
-            except Exception as exc:  # bad spec / unreachable backend -> 400, service untouched on parse error
-                self._send_json({"error": str(exc)}, status=400)
+                body = json.loads(raw or b"{}")
+            except ValueError as exc:
+                self._send_json({"error": f"JSON invalide: {exc}"}, status=400)
                 return
-            # Persist the accepted spec so the source survives a restart.
-            if service.state_file is not None:
-                _save_state(service.state_file, spec)
-            self._send_json(service.connectivity())
+            if route == "/api/influx-schema":
+                try:
+                    self._send_json(_discover_influx_schema(service, body))
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=200)
+                return
+            try:
+                if route == "/api/connectivity":
+                    live, history, pressure = build_sources_from_spec(service.site, body)
+                    service.reconfigure(live, history, pressure)
+                    service._spec = body
+                    if service.state_file is not None:
+                        _save_state(service.state_file, body)
+                    self._send_json(service.connectivity())
+                else:  # /api/mapping
+                    service.apply_mapping(body)
+                    if service.mapping_file is not None:
+                        _save_state(service.mapping_file, body)
+                    self._send_json(service.mapping())
+            except Exception as exc:  # bad spec / unreachable backend
+                self._send_json({"error": str(exc)}, status=400)
 
         def log_message(self, fmt: str, *args) -> None:  # quieter terminal
             return
@@ -380,7 +437,15 @@ def build_service(
     CLI-derived source — the panel's last choice wins across restarts.
     """
     site = load_site_config(site_path)
+    mapping_file = default_mapping_file(site_path)
+    overlay = _load_state(mapping_file)
+    if overlay:
+        try:
+            site = _site_with_overlay(site_path, overlay)
+        except Exception:
+            overlay = None
     persisted = _load_state(state_file) if state_file is not None else None
+    spec = persisted
     if persisted:
         try:
             live_source, history_provider, pressure_hpa = build_sources_from_spec(site, persisted)
@@ -389,9 +454,35 @@ def build_service(
     if not persisted:
         history_provider = _select_history_provider(site, history)
         live_source = _select_live_source(site, live, history, values_path, history_provider)
+        spec = {"live": live, "history": history}
+        if values_path is not None:
+            spec["values_path"] = str(values_path)
     service = CockpitService(site, live_source, history_provider, pressure_hpa=pressure_hpa, refresh_seconds=refresh_seconds)
     service.state_file = state_file
+    service.mapping_file = mapping_file
+    service.site_path = site_path
+    service._spec = spec or {"live": "file", "history": "memory"}
     return service
+
+
+def default_mapping_file(site_path: Path) -> Path:
+    """Where the panel-edited spaces/metrics mapping overlay is remembered."""
+    return Path(site_path).resolve().parent / ".dona_mapping.json"
+
+
+def _site_with_overlay(site_path: Path, overlay: dict) -> SiteConfig:
+    """Reload the site config and apply a mapping overlay (edited spaces/groups).
+
+    The overlay's `spaces` (if present) replace the YAML spaces; `groups` merge
+    in. This keeps the YAML untouched while letting the panel own the mapping.
+    """
+    site = load_site_config(site_path)
+    if overlay.get("groups"):
+        site.groups = {**site.groups, **{str(k): str(v) for k, v in overlay["groups"].items()}}
+    spaces = overlay.get("spaces")
+    if spaces:
+        site.spaces = {key: SpaceConfig.from_dict(key, payload) for key, payload in spaces.items()}
+    return site
 
 
 def _influx_token_present(site: SiteConfig) -> bool:
@@ -485,6 +576,20 @@ def _live_from_spec(site: SiteConfig, choice: str, spec: dict, history_provider:
     if not path:
         raise ValueError("La source live Fichier requiert un chemin (values_path).")
     return FileLiveSource(Path(path))
+
+
+def _discover_influx_schema(service: CockpitService, body: dict) -> dict:
+    """Discover the Influx schema for the mapping editor — using the connection in
+    the request, or the currently configured Influx client if none is given."""
+    from .influx import InfluxHistoryProvider
+
+    influx_block = body.get("influx") or {}
+    client = None
+    if not influx_block and isinstance(service.history_provider, InfluxHistoryProvider):
+        client = service.history_provider.client
+    if client is None:
+        client = _influx_client_from_spec(service.site, {"influx": influx_block})
+    return client.discover_schema(bucket=influx_block.get("bucket") or None)
 
 
 def _browse_dir(path: str) -> dict:

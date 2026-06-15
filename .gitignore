@@ -2,6 +2,8 @@ __pycache__/
 *.pyc
 .venv/
 .claude/settings.local.json
-# Panel-applied connectivity (may hold tokens/passwords); never commit
+# Panel-applied connectivity (may hold tokens/passwords) + mapping overlay; never commit
 .dona_connectivity.json
 **/.dona_connectivity.json
+.dona_mapping.json
+**/.dona_mapping.json
