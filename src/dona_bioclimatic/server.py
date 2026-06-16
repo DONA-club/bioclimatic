@@ -237,10 +237,19 @@ class CockpitService:
         profiles = self.conn_state.get(key) or []
         if not any(p.get("id") == profile_id for p in profiles):
             raise ValueError("Profil introuvable.")
+        # Snapshot current state so we can roll back if the source can't be built.
+        previous_active = self.conn_state.get(active_key)
+        previous_pressure = self.conn_state.get("pressure_hpa")
         self.conn_state[active_key] = profile_id
         if pressure_hpa is not None:
             self.conn_state["pressure_hpa"] = pressure_hpa
-        self._reconfigure_from_state()
+        try:
+            self._reconfigure_from_state()
+        except Exception:
+            self.conn_state[active_key] = previous_active
+            if pressure_hpa is not None:
+                self.conn_state["pressure_hpa"] = previous_pressure
+            raise
         self._persist_conn_state()
 
     def start(self) -> None:
@@ -831,14 +840,19 @@ def _fetch_remote_mapping(url: str | None) -> dict:
 
 def _discover_influx_schema(service: CockpitService, body: dict) -> dict:
     """Discover the Influx schema for the mapping editor — using the connection in
-    the request, or the currently configured Influx client if none is given."""
+    the request, or the currently configured Influx client if none is given.
+
+    The panel never echoes tokens back, so a request with url/org/bucket but no
+    token should fall back to the active HistoryProvider's client (which has the
+    stored token) rather than failing with "Missing token".
+    """
     from .influx import InfluxHistoryProvider
 
     influx_block = body.get("influx") or {}
-    client = None
-    if not influx_block and isinstance(service.history_provider, InfluxHistoryProvider):
+    has_token = bool(influx_block.get("token")) or bool(os.getenv("DONA_INFLUX_TOKEN"))
+    if not has_token and isinstance(service.history_provider, InfluxHistoryProvider):
         client = service.history_provider.client
-    if client is None:
+    else:
         client = _influx_client_from_spec(service.site, {"influx": influx_block})
     return client.discover_schema(bucket=influx_block.get("bucket") or None)
 
